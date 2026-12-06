@@ -16,6 +16,7 @@
 //   clickxy <x> <y> [shot]       real mouse click at viewport coordinates (read them from a screenshot)
 //   rowclick <rowText> <buttonText> [shot]  click the button <buttonText> in the same row/card as <rowText>
 //   key <Key> [shot]             press a key (Enter, Escape, Tab, ArrowDown...)
+//   keys <text> [shot]           type text into the focused element (click it first with clickxy)
 //   scroll <dy> [shot]           scroll the page by dy pixels
 //   eval <js-expression>         evaluate an expression in the page and print the result
 //   size <width> <height>        resize the browser window
@@ -39,13 +40,17 @@ let pages = (await browser.pages()).filter((p) => !p.url().startsWith('devtools:
 
 function pickPage() {
   const saved = fs.existsSync(TAB_FILE) ? fs.readFileSync(TAB_FILE, 'utf8').trim() : '';
-  return (saved && pages.find((p) => p.url().includes(saved))) || pages[pages.length - 1];
+  // several tabs can share a host (or a whole address): the newest one is the one being worked on
+  const matches = saved ? pages.filter((p) => p.url().includes(saved)) : [];
+  return matches[matches.length - 1] || pages[pages.length - 1];
 }
 let page = pickPage();
 
 async function shot(name = 'shot') {
   const file = path.join(OUT, `${name}.png`);
-  await page.screenshot({ path: file });
+  // a background tab renders no frames, so the capture waits for one: bring it forward first; optimizeForSpeed skips the slow PNG encoder
+  await page.bringToFront().catch(() => {});
+  await page.screenshot({ path: file, optimizeForSpeed: true, captureBeyondViewport: false });
   console.log(`url ${page.url()}`);
   console.log(`screenshot ${file}`);
 }
@@ -89,6 +94,41 @@ switch (cmd) {
   case 'shot':
     await shot(args[0]);
     break;
+  case 'typehere': {
+    // typehere <arquivo> [shotName]: digita o arquivo (várias linhas) onde o cursor já está, sem clicar antes.
+    // Para editores ricos em iframe (webmails), em que o campo não é clicável pelo handle: clique antes com clickxy.
+    const lines = fs.readFileSync(args[0], 'utf8').replace(/\r/g, '').replace(/\n$/, '').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i]) await page.keyboard.type(lines[i], { delay: 2 });
+      if (i < lines.length - 1) await page.keyboard.press('Enter');
+    }
+    await shot(args[1]);
+    break;
+  }
+  case 'keys': {
+    // keys <text> [shot]: types into whatever has the focus (after a clickxy), for chip inputs and fields `inputs` cannot index
+    await page.keyboard.type(args[0], { delay: 15 });
+    if (args[1]) await shot(args[1]);
+    break;
+  }
+  case 'upload': {
+    // upload <arquivo> [shotName]: anexa o arquivo no primeiro <input type=file> da página (mesmo escondido, como os
+    // botões "Anexar" dos webmails). No WSL o caminho é o do Windows (C:\...), porque o Node roda do lado do Windows.
+    // upload <arquivo> [shotName] [x y]: com x y, clica ali (o botão "Anexar") e responde ao seletor de arquivos.
+    const inputs = await page.$$('input[type=file]');
+    if (args[2] && args[3]) {
+      const [chooser] = await Promise.all([
+        page.waitForFileChooser({ timeout: 15000 }),
+        page.mouse.click(Number(args[2]), Number(args[3])),
+      ]);
+      await chooser.accept([args[0]]);
+    } else {
+      if (!inputs.length) throw new Error('No input[type=file] on the page (pass x y of the attach button)');
+      await inputs[inputs.length - 1].uploadFile(args[0]);
+    }
+    await wait(2500); await shot(args[1]);
+    break;
+  }
   case 'text':
     console.log((await page.evaluate(() => document.body.innerText)).slice(0, Number(args[0] ?? 8000)));
     break;
@@ -154,6 +194,9 @@ switch (cmd) {
   case 'key':
     await page.keyboard.press(args[0]); await wait(1200); await shot(args[1]);
     break;
+  case 'kbd': // type into whatever has focus (fields inside cross-origin iframes, which `type` cannot reach)
+    await page.keyboard.type(args[0], { delay: 20 }); await wait(800); await shot(args[1]);
+    break;
   case 'scroll':
     await page.mouse.wheel({ deltaY: Number(args[0]) }); await wait(800); await shot(args[1]);
     break;
@@ -168,6 +211,6 @@ switch (cmd) {
     break;
   }
   default:
-    console.log('Commands: tabs use newtab goto shot text inputs type typefile click clickxy rowclick key scroll eval size');
+    console.log('Commands: tabs use newtab goto shot text inputs type typefile click clickxy rowclick key kbd scroll eval size');
 }
 browser.disconnect();

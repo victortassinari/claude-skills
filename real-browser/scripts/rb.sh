@@ -15,14 +15,19 @@ PORT="${RB_PORT:-9333}"
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
 if is_wsl; then
-  WIN_HOME="$(powershell.exe -NoProfile -Command '$env:USERPROFILE' | tr -d '\r')"
+  # the Windows home is asked once and cached: each powershell.exe start costs seconds
+  WIN_HOME_CACHE="$HOME/.cache/real-browser-winhome"
+  if [[ -s "$WIN_HOME_CACHE" ]]; then WIN_HOME="$(cat "$WIN_HOME_CACHE")"; else
+    WIN_HOME="$(powershell.exe -NoProfile -Command '$env:USERPROFILE' | tr -d '\r')"
+    mkdir -p "$(dirname "$WIN_HOME_CACHE")" && printf '%s' "$WIN_HOME" > "$WIN_HOME_CACHE"
+  fi
   RB_HOME_WIN="${WIN_HOME}\\.real-browser"
   RB_HOME_LX="$(wslpath "$RB_HOME_WIN")"
 else
   RB_HOME_LX="${RB_HOME:-$HOME/.real-browser}"
 fi
 mkdir -p "$RB_HOME_LX/profiles" "$RB_HOME_LX/shots"
-cp "$HERE/ctl.mjs" "$RB_HOME_LX/ctl.mjs"
+cmp -s "$HERE/ctl.mjs" "$RB_HOME_LX/ctl.mjs" || cp "$HERE/ctl.mjs" "$RB_HOME_LX/ctl.mjs"
 
 run_node() { # run ctl.mjs where Chrome is
   if is_wsl; then
@@ -33,6 +38,17 @@ run_node() { # run ctl.mjs where Chrome is
       if [[ -e "$a" && "$a" == /* ]]; then a="$(wslpath -w "$a")"; fi
       args+=" '$a'"
     done
+    # node.exe runs straight from WSL (interop): no powershell start per command; WSLENV hands the two variables over
+    local node_exe; node_exe="$(command -v node.exe || true)"
+    if [[ -n "$node_exe" ]]; then
+      local argv=() b
+      for b in "$@"; do if [[ -e "$b" && "$b" == /* ]]; then argv+=("$(wslpath -w "$b")"); else argv+=("$b"); fi; done
+      RB_PORT="$PORT" RB_HOME="$RB_HOME_WIN" WSLENV="RB_PORT:RB_HOME${WSLENV:+:$WSLENV}" "$node_exe" "$RB_HOME_WIN\\ctl.mjs" "${argv[@]}" \
+      | tr -d '\r' | while IFS= read -r line; do
+          if [[ "$line" == screenshot\ * ]]; then echo "screenshot $(wslpath "${line#screenshot }")"; else echo "$line"; fi
+        done
+      return
+    fi
     powershell.exe -NoProfile -Command "\$env:RB_PORT='$PORT'; \$env:RB_HOME='$RB_HOME_WIN'; node '$RB_HOME_WIN\\ctl.mjs'$args" \
       | tr -d '\r' | while IFS= read -r line; do
           if [[ "$line" == screenshot\ * ]]; then echo "screenshot $(wslpath "${line#screenshot }")"; else echo "$line"; fi
