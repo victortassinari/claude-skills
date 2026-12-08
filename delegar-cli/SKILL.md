@@ -159,8 +159,24 @@ Regras que valem sempre:
   de trabalho pesado dele (fila de builds, nada de e2e/Docker/suíte inteira em paralelo): proíba isso ao agente e rode você
   depois, um por vez.
 - **Resultado num arquivo** com formato definido e tamanho limitado, e uma resposta final curta. É isso que mantém barato.
-- Nunca passe segredos na tarefa; nunca peça ao agente commit, push ou deploy.
+- Nunca passe segredos na tarefa; nunca peça ao agente push ou deploy (commit, só como diz o item abaixo).
 - Cada processo do opencode usa cerca de 1 GB de RAM. Paralelo: até 2 ou 3 agentes de fora ao mesmo tempo.
+- **As decisões difíceis vão escritas na tarefa** (o que fazer com dado sensível, o caso que fica de fora, quem vence quando
+  duas regras batem). Sem elas, o agente decide sozinho e a revisão vira três ou quatro rodadas para desfazer a escolha.
+- **Commit do agente** só na branch de um worktree descartável, e você confere a mensagem (estilo do usuário, travessão,
+  autor) antes de pushar. Diga na tarefa: um arquivo de changelog só, e JSON que já existe muda só no campo, nunca
+  reformatado inteiro.
+
+**Perfis observados** (08/12/2026, um dia inteiro de features e revisões no mesmo repositório; confirme no `placar.py`):
+
+- **opencode com `deepseek-v4.1-flash`**: o melhor para escrever feature nova bem delimitada; segue o padrão do
+  repositório, escreve os testes e dá andamento pelo canal. Esquece contratos e documentação fora do código: liste-os.
+- **grok com `composer-2.5`**: rápido, mas raso em caso de borda e segurança (validação do que vem de fora, dado sensível,
+  confiar no que o navegador manda). Pede as decisões prontas na tarefa e uma revisão de outra família sempre.
+- **qwen com `qwen3.8-flash` como revisor**: o mais rigoroso (achou o bloqueante que os outros deixaram passar), mas às
+  vezes propõe uma regra nova que, aplicada, vira o problema da rodada seguinte. Peça o impacto de cada regra que sugerir.
+- **agy com `gemini-4-neon-medium` como revisor**: bom em fronteira (o que entra por importação, o que se perde na
+  exportação, adaptadores que divergem). Às vezes reprova por procedimento: diga que o portão pesado roda depois.
 
 ## 3. Disparar
 
@@ -324,5 +340,10 @@ A cada rodada de delegações, sem esperar pedido:
 - **Arquivo de tarefa escrito por heredoc com `$` sem aspas** (`cat <<EOF`): o shell expande `$6`, `$1` etc. e o caminho
   de saída vira `revisoes$6.md` ou some a barra. Use `<<'EOF'` (aspas no delimitador). O agy pergunta no canal quando vê
   o caminho estranho; responda logo, senão ele grava onde achar melhor.
+- **Hook do canal estoura o prazo no WSL** ("UserPromptSubmit hook ... timed out after 10s", 08/12/2026): com a skill em
+  `/mnt/c`, cada consulta ao disco custa uns 20 ms, e o Python procurava todo módulo da biblioteca padrão primeiro na pasta
+  da skill, além de abrir o `cmd.exe` para achar o usuário do Windows (4 a 11 s por hook). O `canal_hook.py` agora põe a
+  própria pasta no fim do `sys.path` e o `nucleo.py` tira o usuário do caminho da skill (0,3 s). Se voltar a estourar,
+  meça com `python3 -m cProfile -s cumulative canal_hook.py entrada < entrada.json` antes de subir o `timeout`.
 - **Disparar com `&` no fim do comando** (em vez de `run_in_background`): o agente roda, mas a sessão não recebe a
   notificação do fim. Acompanhe pelo canal (`andamento`) ou pelo `resumo.py --vivo`, ou prefira sempre `run_in_background`.

@@ -12,11 +12,17 @@ Hook nunca bloqueia o usuário em erro: falha vai para o stderr e sai 0 (exceto 
 """
 from __future__ import annotations
 
-import json
+import os
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# O Python põe a pasta do script na frente do sys.path. No WSL essa pasta fica em /mnt/c, onde cada consulta custa uns
+# 20 ms, e todo import da biblioteca padrão passaria por ela antes (4 a 11 s por hook, acima do prazo do Claude Code).
+# A pasta vai para o fim: os módulos do canal continuam achados, e a biblioteca padrão sai do disco do Linux.
+_PASTA = os.path.dirname(os.path.abspath(__file__))
+sys.path[:] = [p for p in sys.path if not p or os.path.abspath(p) != _PASTA] + [_PASTA]
+
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 MAX_BLOQUEIOS_PARADA_SEGUIDOS = 5
 

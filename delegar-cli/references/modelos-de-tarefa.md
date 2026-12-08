@@ -24,6 +24,8 @@ Contexto: <o que existe, o que ler primeiro (AGENTS.md, README da feature, arqui
 Faça:
 1. <mudança concreta, arquivo a arquivo quando der>
 2. ...
+Decisões já tomadas: <o que fazer nos pontos difíceis: dado sensível, o que fica de fora, quem vence quando regras batem>.
+Também conta como entrega: <contratos, documentação, changelog (um arquivo só), traduções que mudam junto>.
 Pronto quando: <critério verificável: comando que passa, comportamento observável>.
 Verifique com: <só os checks leves permitidos>.
 Ao terminar, responda: lista de arquivos alterados, um resumo de cada mudança, saída dos checks, o que ficou em dúvida.
@@ -38,6 +40,9 @@ Critérios: <documentos de regra a ler antes>
 Procure, com evidência arquivo:linha: <lista de classes de problema relevantes>
 Grave em <arquivo de resultado> (o único arquivo que pode criar): tabela com gravidade, arquivo:linha, problema, cenário
 concreto que falha, correção sugerida. Só o que confirmou lendo o código.
+Separe defeito (Bloqueante, Grave) de sugestão (Ajuste). Regra nova que você sugerir vem com o impacto: o que ela passa a
+recusar ou mudar além do caso que a motivou. Os testes pesados (build, navegador) rodam depois, por quem orquestra: não
+reprove por eles ainda não terem rodado.
 Responda: quantos achados por gravidade e o caminho do arquivo.
 ```
 
