@@ -14,6 +14,8 @@ Rode em segundo plano pelo seu terminal (o processo termina quando o agente term
 """
 import argparse
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +23,7 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI.parent / "canal"))
 
 ABERTURA = {
     "leitura": "Você está em modo SÓ LEITURA: não altere, crie nem apague arquivos, exceto o arquivo de resultado que a tarefa manda gravar.",
@@ -28,14 +31,57 @@ ABERTURA = {
 }
 
 
+def preparar_canal(a):
+    """Identidade do agente no canal (CANAL_COMO) e a conversa com quem delegou (CANAL_CONVERSA).
+
+    Quem delega é a sessão do Claude Code que roda este script (o id sai de CLAUDE_CODE_SESSION_ID, igual ao do MCP e dos
+    hooks dela). A conversa é aberta em nome dela e gravada ao lado do log, para a retomada (--continuar) usar a mesma.
+    """
+    a.canal = None
+    if a.sem_canal:
+        return
+    try:
+        from nucleo import abrir_conversa
+        from sessao_id import id_da_sessao, projeto_da_pasta
+    except ImportError as erro:
+        print(f"[delegar] aviso: canal indisponível ({erro}); o agente roda sem canal.", flush=True)
+        return
+    lado = Path(str(a.log) + ".canal.json")
+    salvo = {}
+    if a.continuar and lado.exists():
+        try:
+            salvo = json.loads(lado.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as erro:
+            print(f"[delegar] aviso: não li {lado} ({erro}); abro conversa nova.", flush=True)
+    orquestrador = salvo.get("orquestrador") or os.environ.get("CANAL_COMO", "").strip() or id_da_sessao()
+    rotulo = re.sub(r"[^a-z0-9-]+", "-", (a.titulo or Path(a.tarefa or "tarefa").stem).lower()).strip("-")[:30] or "tarefa"
+    como = a.canal_como or salvo.get("como") or f"{a.cli}-{rotulo}"
+    conversa = a.canal_conversa or salvo.get("conversa")
+    if not conversa and not a.imprimir:
+        conversa = abrir_conversa(orquestrador, projeto_da_pasta(a.dir), rotulo, str(Path(a.dir).resolve()))
+    a.canal = {"orquestrador": orquestrador, "como": como, "conversa": conversa or "(aberta ao rodar)"}
+    if not a.imprimir:
+        lado.parent.mkdir(parents=True, exist_ok=True)
+        lado.write_text(json.dumps(a.canal, ensure_ascii=False), encoding="utf-8")
+
+
+def instrucao_canal(a):
+    if not a.canal:
+        return ""
+    c = a.canal
+    return (f" Canal de mensagens: você é `{c['como']}` na conversa `{c['conversa']}` com quem delegou (`{c['orquestrador']}`). "
+            "Se as ferramentas do MCP `canal` estiverem disponíveis, chame `quem_sou` ao começar, mande `andamento` a cada etapa, "
+            "chame `ler` entre etapas (pode haver correção) e use `perguntar` numa dúvida de escopo ou decisão em vez de chutar.")
+
+
 def montar(a):
     tarefa = Path(a.tarefa).resolve() if a.tarefa else None
     if a.continuar:
-        msg = a.mensagem or "Continue a tarefa."
+        msg = (a.mensagem or "Continue a tarefa.") + instrucao_canal(a)
     else:
         if not tarefa or not tarefa.exists():
             sys.exit(f"arquivo de tarefa não encontrado: {a.tarefa}")
-        msg = f"{ABERTURA[a.modo]} Leia o arquivo {tarefa} inteiro e execute a tarefa descrita nele. Ao terminar, responda no formato pedido no fim do arquivo."
+        msg = f"{ABERTURA[a.modo]}{instrucao_canal(a)} Leia o arquivo {tarefa} inteiro e execute a tarefa descrita nele. Ao terminar, responda no formato pedido no fim do arquivo."
     exe = shutil.which(a.cli) or a.cli
     if a.cli == "grok":
         cmd = [exe, "-p", msg, "-m", a.modelo or "composer-2.5", "--output-format", "stream-json", "--always-approve",
@@ -46,7 +92,7 @@ def montar(a):
             texto = tarefa.read_text(encoding="utf-8")
             if len(texto) > 25000:
                 sys.exit("tarefa grande demais para ir na mensagem do grok: ponha o arquivo dentro de --dir")
-            cmd[2] = (f"{ABERTURA[a.modo]} Execute a tarefa abaixo. Arquivos fora da pasta de trabalho que ela mandar gravar "
+            cmd[2] = (f"{ABERTURA[a.modo]}{instrucao_canal(a)} Execute a tarefa abaixo. Arquivos fora da pasta de trabalho que ela mandar gravar "
                       f"você não consegue gravar: ponha esse conteúdo na resposta final.\n\n{texto}")
         if a.esforco:
             cmd += ["--reasoning-effort", a.esforco]
@@ -112,6 +158,25 @@ def registrar(a, rc, motivo, segundos, log):
         h.write(json.dumps(linha, ensure_ascii=False) + "\n")
 
 
+def rodar(a, cmd, log, modo_abertura, tamanho_antes, inicio, env):
+    motivo = ""
+    with open(log, modo_abertura, encoding="utf-8") as saida:
+        proc = subprocess.Popen(cmd, cwd=a.dir, stdout=saida, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+        # Vigia: já aconteceu de o opencode ficar preso na partida por mais de 1 hora sem escrever nada no log.
+        while proc.poll() is None:
+            time.sleep(10)
+            passou = (time.monotonic() - inicio) / 60
+            if passou > a.partida and log.stat().st_size <= tamanho_antes:
+                motivo = f"travou na partida: nenhum evento em {a.partida:g} min"
+            elif passou > a.limite:
+                motivo = f"passou do limite de {a.limite:g} min"
+            if motivo:
+                encerrar(proc)
+                break
+        rc = proc.wait()
+    return rc, motivo
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cli", choices=["grok", "agy", "opencode"], required=True)
@@ -126,12 +191,16 @@ def main():
     p.add_argument("--continuar", help="id da sessão para retomar (agy: conversation_id; opencode: sessionID)")
     p.add_argument("--mensagem", help="mensagem de correção ao retomar")
     p.add_argument("--imprimir", action="store_true")
+    p.add_argument("--sem-canal", action="store_true", help="não abre conversa no canal nem passa CANAL_COMO/CANAL_CONVERSA")
+    p.add_argument("--canal-como", help="identidade do agente no canal (padrão: <cli>-<rótulo da tarefa>)")
+    p.add_argument("--canal-conversa", help="conversa do canal a usar (padrão: abre uma nova em nome desta sessão)")
     p.add_argument("--partida", type=float, default=5, help="minutos sem NENHUM evento no log até considerar travado na partida (padrão 5)")
     p.add_argument("--limite", type=float, default=60, help="minutos no total até encerrar o agente (padrão 60)")
     a = p.parse_args()
 
     if not a.modelo and a.cli == "agy":
         sys.exit("--modelo é obrigatório para o agy (veja `agy models`)")
+    preparar_canal(a)
     cmd = montar(a)
     if a.imprimir:
         print(subprocess.list2cmdline(cmd))
@@ -140,22 +209,22 @@ def main():
     log.parent.mkdir(parents=True, exist_ok=True)
     modo_abertura = "a" if a.continuar else "w"
     tamanho_antes = log.stat().st_size if (a.continuar and log.exists()) else 0
+    env = os.environ.copy()
+    registro = None
+    if a.canal:
+        env["CANAL_COMO"] = a.canal["como"]
+        env["CANAL_CONVERSA"] = a.canal["conversa"]
+        from sessao_id import registrar_agente
+
+        registro = registrar_agente(Path(a.dir).resolve(), a.canal["como"], a.canal["conversa"])
+        print(f"[delegar] canal: agente `{a.canal['como']}` na conversa `{a.canal['conversa']}`. Vigie com: "
+              f"python {AQUI.parent / 'canal' / 'canal.py'} vigiar --como {a.canal['orquestrador']} --conversa {a.canal['conversa']}", flush=True)
     inicio = time.monotonic()
-    motivo = ""
-    with open(log, modo_abertura, encoding="utf-8") as saida:
-        proc = subprocess.Popen(cmd, cwd=a.dir, stdout=saida, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        # Vigia: já aconteceu de o opencode ficar preso na partida por mais de 1 hora sem escrever nada no log.
-        while proc.poll() is None:
-            time.sleep(10)
-            passou = (time.monotonic() - inicio) / 60
-            if passou > a.partida and log.stat().st_size <= tamanho_antes:
-                motivo = f"travou na partida: nenhum evento em {a.partida:g} min"
-            elif passou > a.limite:
-                motivo = f"passou do limite de {a.limite:g} min"
-            if motivo:
-                encerrar(proc)
-                break
-        rc = proc.wait()
+    try:
+        rc, motivo = rodar(a, cmd, log, modo_abertura, tamanho_antes, inicio, env)
+    finally:
+        if registro:
+            registro.unlink(missing_ok=True)
     if motivo:
         print(f"[delegar] {a.cli} ENCERRADO ({motivo}); log em {log}. Dispare de novo ou troque de CLI.", flush=True)
         rc = 3

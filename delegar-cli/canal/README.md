@@ -204,31 +204,18 @@ claude mcp add -s user canal -- python <caminho>/canal_mcp.py
 
 Nas abas Claude o id vem do `CLAUDE_CODE_SESSION_ID` (não precisa `-e`). Para agente delegado com conversa fixa, use variáveis no registro quando o CLI suportar (confira `claude mcp add --help`).
 
-### grok
+### grok, agy e opencode (registro único, sem id fixo)
 
 ```bash
-grok mcp add -s user canal python -- <caminho>/canal_mcp.py \
-  -e CANAL_COMO=grok-merge-R \
-  -e CANAL_CONVERSA=claude-gaia-xxxx--minha-tarefa
+grok mcp add -s user canal python -- <caminho>/canal_mcp.py
+agy mcp add canal python <caminho>/canal_mcp.py
+opencode mcp add --global canal -- python <caminho>/canal_mcp.py
 ```
 
-Confira a sintaxe exata com `grok mcp add --help`.
-
-### agy
-
-```bash
-agy mcp add --env CANAL_COMO=agy-merge-R --env CANAL_CONVERSA=minha-conversa \
-  canal python <caminho>/canal_mcp.py
-```
-
-### opencode
-
-```bash
-opencode mcp add --global canal \
-  --env CANAL_COMO=oc-agent-1 \
-  --env CANAL_CONVERSA=minha-conversa \
-  -- python <caminho>/canal_mcp.py
-```
+O id e a conversa de cada agente vêm do `delegar.py`: `CANAL_COMO`/`CANAL_CONVERSA` no ambiente (agy e opencode
+repassam ao MCP) e o registro por pasta em `<canal>/agentes/` (o grok não repassa variáveis; o MCP dele inicia na pasta
+de trabalho do agente e acha a identidade por ali). O opencode segue a especificação 2026-07-28 à risca e recusa
+`tools/list` sem `ttlMs` e `cacheScope`.
 
 ### Sem variáveis no MCP
 

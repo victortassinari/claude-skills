@@ -8,6 +8,8 @@ import sys
 
 from nucleo import (
     abrir_conversa,
+    abrir_dm_se_necessario,
+    listar_conversas,
     aguardar_mensagem,
     enviar,
     filtrar_novas,
@@ -33,6 +35,20 @@ def _erro(msg: str, codigo: int = 1) -> None:
     sys.exit(codigo)
 
 
+def _eu(como: str | None) -> str:
+    """O id informado, ou o desta sessão (a mesma regra do MCP e dos hooks; vale no terminal de uma sessão do Claude Code
+    mesmo sem o MCP carregado)."""
+    if como:
+        return como
+    from sessao_id import id_da_sessao
+
+    return id_da_sessao()
+
+
+def cmd_quem_sou(args: argparse.Namespace) -> None:
+    print(_eu(None))
+
+
 def cmd_eu(args: argparse.Namespace) -> None:
     if not args.projeto:
         _erro("informe --projeto")
@@ -47,17 +63,19 @@ def cmd_abrir(args: argparse.Namespace) -> None:
 
 
 def cmd_enviar(args: argparse.Namespace) -> None:
-    if not args.conversa or not args.de or not args.para:
-        _erro("informe --conversa, --de e --para")
+    de = _eu(args.de)
+    if not args.para:
+        _erro("informe --para")
     if args.texto is None:
         _erro("informe o TEXTO da mensagem")
+    conversa = args.conversa or abrir_dm_se_necessario(de, args.para, de)
     try:
-        validar_nome_conversa(args.conversa)
+        validar_nome_conversa(conversa)
     except ValueError as e:
         _erro(str(e))
     mid = enviar(
-        args.conversa,
-        args.de,
+        conversa,
+        de,
         args.para,
         args.texto,
         tipo=args.tipo or "aviso",
@@ -67,12 +85,13 @@ def cmd_enviar(args: argparse.Namespace) -> None:
 
 
 def cmd_ler(args: argparse.Namespace) -> None:
-    if not args.conversa or not args.como:
-        _erro("informe --conversa e --como")
-    novas = filtrar_novas(args.conversa, args.como, todas_broadcast=bool(args.todas))
-    for msg in novas:
-        print(formatar_mensagem_legivel(args.conversa, msg))
-    sincronizar_marca_caixa(args.como, todas_broadcast=bool(args.todas))
+    como = _eu(args.como)
+    # Sem conversa: todas, como a ferramenta `ler` do MCP (e então os avisos para "todos" também contam).
+    todas = bool(args.todas) or not args.conversa
+    for conversa in [args.conversa] if args.conversa else listar_conversas():
+        for msg in filtrar_novas(conversa, como, todas_broadcast=todas):
+            print(formatar_mensagem_legivel(conversa, msg))
+    sincronizar_marca_caixa(como, todas_broadcast=todas)
 
 
 def cmd_aguardar(args: argparse.Namespace) -> None:
@@ -108,7 +127,7 @@ def cmd_vigiar(args: argparse.Namespace) -> None:
 
 
 def cmd_sessoes(args: argparse.Namespace) -> None:
-    for d in listar_sessoes_ativas(args.como):
+    for d in listar_sessoes_ativas(_eu(args.como)):
         print(formatar_linha_sessao(d))
 
 
@@ -131,6 +150,9 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Canal de mensagens delegar-cli")
     sub = p.add_subparsers(dest="comando", required=True)
 
+    pq = sub.add_parser("quem_sou", help="mostra o id desta sessão no canal (o mesmo do MCP e dos hooks)")
+    pq.set_defaults(func=cmd_quem_sou)
+
     pe = sub.add_parser("eu", help="gera id do orquestrador")
     pe.add_argument("--projeto", required=True)
     pe.set_defaults(func=cmd_eu)
@@ -143,8 +165,8 @@ def main(argv: list[str] | None = None) -> None:
     pa.set_defaults(func=cmd_abrir)
 
     pv = sub.add_parser("enviar", help="envia mensagem")
-    pv.add_argument("--conversa", required=True)
-    pv.add_argument("--de", required=True)
+    pv.add_argument("--conversa", help="padrão: a conversa direta com o destino")
+    pv.add_argument("--de", help="padrão: o id desta sessão")
     pv.add_argument("--para", required=True)
     pv.add_argument("--tipo", default="aviso")
     pv.add_argument("--responde-a", type=int, default=None)
@@ -152,8 +174,8 @@ def main(argv: list[str] | None = None) -> None:
     pv.set_defaults(func=cmd_enviar)
 
     pl = sub.add_parser("ler", help="lê mensagens novas")
-    pl.add_argument("--conversa", required=True)
-    pl.add_argument("--como", required=True)
+    pl.add_argument("--conversa", help="padrão: todas as conversas")
+    pl.add_argument("--como", help="padrão: o id desta sessão")
     pl.add_argument("--todas", action="store_true")
     pl.set_defaults(func=cmd_ler)
 

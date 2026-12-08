@@ -555,7 +555,9 @@ class ServidorCanalMcp:
             return ok_rpc(req_id, res)
 
         if metodo == "tools/list":
-            res: dict[str, Any] = {"tools": self.ferramentas()}
+            # Especificação 2026-07-28: resultado de lista leva a política de cache (o opencode recusa a lista sem ela).
+            # A lista é fixa e igual para todos; clientes antigos ignoram os dois campos.
+            res: dict[str, Any] = {"tools": self.ferramentas(), "ttlMs": 3_600_000, "cacheScope": "public"}
             if versao and eh_versao_nova(versao):
                 res = resultado_com_meta(res, versao)
             return ok_rpc(req_id, res)
@@ -605,8 +607,16 @@ def main() -> None:
     if como_fixo:
         como = como_fixo
     else:
-        como = id_da_sessao(pasta)
-        _stderr(f"canal: id automático desta sessão: {como}")
+        from sessao_id import agente_da_pasta
+
+        agente = None if os.environ.get("CLAUDE_CODE_SESSION_ID") else agente_da_pasta(pasta)
+        if agente:
+            como_fixo = como = str(agente["como"])
+            conversa = conversa or agente.get("conversa")
+            _stderr(f"canal: agente registrado pelo delegar.py nesta pasta: {como} (conversa {conversa})")
+        else:
+            como = id_da_sessao(pasta)
+            _stderr(f"canal: id automático desta sessão: {como}")
 
     servidor = ServidorCanalMcp(
         como,
