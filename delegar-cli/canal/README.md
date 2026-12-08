@@ -20,10 +20,40 @@ Ferramentas úteis entre sessões:
 
 | Ferramenta   | Uso |
 |-------------|-----|
-| `quem_sou`  | id desta aba e comando de `vigiar` para o Monitor |
-| `sessoes`   | quem está ativo agora (presença renovada a cada 20 s) |
-| `enviar`    | sem `conversa`, manda dm para outro id em `para` |
-| `perguntar` | com `para` = id de outra sessão, espera resposta dela |
+| `apresentar` | dá a esta aba um nome curto e uma descrição de uma linha (faça ao começar) |
+| `quem_sou`  | id, nome e descrição desta aba e comando de `vigiar` para o Monitor |
+| `sessoes`   | quem está ativo agora, com id, nome e descrição (presença renovada a cada 20 s) |
+| `enviar`    | sem `conversa`, manda dm para outra sessão; `para` aceita o id ou o nome |
+| `perguntar` | com `para` = id ou nome de outra sessão, espera resposta dela |
+
+### Toda sessão se apresenta ao começar
+
+O id (`claude-acervo-58a9`) nasce sozinho da pasta e não diz quem é quem: duas abas na mesma pasta ficam iguais na
+lista. Por isso, **ao começar a usar o canal, cada sessão chama `apresentar`** com um nome curto e uma linha sobre o
+que está fazendo (e chama de novo quando mudar de tarefa):
+
+```text
+apresentar(nome="editor-videos-acervo", descricao="edita os vídeos narrados do manual da Be Active")
+```
+
+Depois disso:
+
+- `sessoes` mostra `claude-acervo-58a9  editor-videos-acervo  edita os vídeos narrados...  acervo ...`; quem não se
+  apresentou aparece como `(sem nome)` e continua funcionando como antes.
+- As outras mandam mensagem pelo nome: `enviar(para="editor-videos-acervo", texto="...")`. O canal troca o nome pelo
+  id, que é quem tem a caixa de entrada; a conversa direta continua sendo `dm--<id>--<id>`.
+- Mensagens recebidas mostram o remetente como `editor-videos-acervo (claude-acervo-58a9)` (campo `de_nome` em `ler`).
+- Passar o nome em `como` vale como o id da sessão: não cria outra identidade nem outra caixa.
+
+Regras do nome: de 2 a 40 caracteres entre `a-z`, `0-9`, ponto, hífen e sublinhado, começando por letra ou número
+(maiúsculas viram minúsculas e espaços viram hífen). É único entre as sessões **ativas**: nome em uso por outra aba
+ativa, igual ao id de outra aba ativa, `todos` ou `orquestrador` volta como erro explicativo, e nada é gravado. O nome
+de uma sessão que fechou fica livre. A descrição é uma linha de até 200 caracteres. Erro ao gravar também volta como
+erro, com o caminho do arquivo.
+
+Gravação: `apresentacoes/<id>.json` no canal (fora da presença, que o MCP reescreve a cada 20 s). Como o id da sessão é
+estável, o nome sobrevive a reabrir o MCP. `canal.py limpar --dias N` apaga apresentações de sessões inativas há N dias.
+Pelo CLI: `python canal.py apresentar --nome editor-videos-acervo --descricao "edita os vídeos"`.
 
 Lista de presença: `presenca/<id>.json` no canal. Entrada sem atividade há 90 s some da listagem; `canal.py limpar` apaga presenças expiradas também.
 
@@ -64,7 +94,10 @@ Pasta de dados: `CANAL_DIR` ou `~/.delegar-cli/canal`. No WSL, sem `CANAL_DIR`, 
 # monitor contínuo (uma linha por mensagem nova para este id)
 python canal.py vigiar --como claude-gaia-7bb8
 
-# enviar ordem ou resposta
+# dar nome e descrição a esta sessão (único entre as ativas)
+python canal.py apresentar --nome editor-videos-acervo --descricao "edita os vídeos do manual"
+
+# enviar ordem ou resposta (--para aceita id ou nome)
 python canal.py enviar --conversa NOME --de claude-gaia-7bb8 --para grok-merge-R --tipo ordem "refaça o teste"
 
 # responder pergunta
@@ -188,7 +221,8 @@ No `settings.json` do usuário (trecho; ajuste `<caminho>`):
 }
 ```
 
-`inicio` imprime só JSON com o id no `additionalContext`. `entrada` e `ferramenta` **só avisam** que há mensagem nova (contagem, remetentes e conversas), sem texto e sem marcar como lida; o modelo lê o conteúdo com a ferramenta `ler` do MCP. Cada mensagem é avisada uma vez até ser lida (`caixas/<id>.avisado`). A marca `caixas/<id>` some quando `ler` deixa a caixa sem pendência. `parada` bloqueia o encerramento enquanto houver não lida (até cinco vezes seguidas na mesma sessão), com o mesmo aviso.
+`inicio` imprime só JSON com o id no `additionalContext` e lembra a sessão de se apresentar (ou mostra o nome que ela
+já tem). `entrada` e `ferramenta` **só avisam** que há mensagem nova (contagem, remetentes e conversas), sem texto e sem marcar como lida; o modelo lê o conteúdo com a ferramenta `ler` do MCP. Cada mensagem é avisada uma vez até ser lida (`caixas/<id>.avisado`). A marca `caixas/<id>` some quando `ler` deixa a caixa sem pendência. `parada` bloqueia o encerramento enquanto houver não lida (até cinco vezes seguidas na mesma sessão), com o mesmo aviso.
 
 Sessão ociosa (sem goal, sem ferramenta, sem usuário) não passa por esses hooks: use `vigiar` num Monitor para não perder mensagens.
 

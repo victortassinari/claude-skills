@@ -238,6 +238,11 @@ com `initialize`), um CLI (`canal.py`) e hooks do Claude Code (`canal_hook.py`).
 
 - **Cada sessão do Claude Code tem um id** derivado de `CLAUDE_CODE_SESSION_ID` (`claude-<projeto>-<4 hex>`), igual no MCP,
   nos hooks e no CLI. O primeiro a calcular grava em `<canal>/ids/`, e daí em diante vale em qualquer pasta.
+- **Toda sessão se apresenta ao começar a usar o canal** (pedido do Victor em 08/12/2026: duas abas na mesma pasta ficavam
+  iguais na lista): `apresentar(nome="editor-videos-acervo", descricao="edita os vídeos narrados do manual")`, e de novo
+  quando mudar de tarefa. O nome é curto, `a-z0-9._-`, único entre as sessões ativas (repetido volta como erro: escolha
+  outro). `sessoes` e `quem_sou` mostram id, nome e descrição; `enviar`/`perguntar` aceitam o nome em `para`; as
+  mensagens mostram `nome (id)`. Não tente assinar com outro remetente: o nome em `como` vale como o seu próprio id.
 - **Agentes do `delegar.py` entram no canal sozinhos:** o script abre uma conversa em nome da sessão que delegou, passa
   `CANAL_COMO` (`<cli>-<rótulo>`) e `CANAL_CONVERSA`, põe o protocolo (`quem_sou`, `andamento`, `ler`, `perguntar`) na
   mensagem de abertura e imprime o comando do vigia. O grok não repassa variáveis ao MCP: para ele vale o registro do
@@ -246,8 +251,9 @@ com `initialize`), um CLI (`canal.py`) e hooks do Claude Code (`canal_hook.py`).
   `--sem-canal` desliga; `--canal-como`/`--canal-conversa` escolhem.
 - **Sessão sem o MCP carregado** (aberta antes do registro): use o CLI no terminal dela, sem informar id:
   `python canal/canal.py quem_sou`, `... ler` (todas as conversas), `... enviar --para <id> "texto"`, `... sessoes`.
-- **Ferramentas:** `quem_sou`, `sessoes` (lista de presença), `enviar`, `perguntar` (espera a resposta até o prazo; sem
-  resposta, o agente segue pela opção conservadora e registra), `ler`, `andamento`.
+- **Ferramentas:** `apresentar` (nome e descrição), `quem_sou`, `sessoes` (lista de presença, com nome e descrição),
+  `enviar`, `perguntar` (espera a resposta até o prazo; sem resposta, o agente segue pela opção conservadora e
+  registra), `ler`, `andamento`. Sessão sem o MCP: `python canal/canal.py apresentar --nome X --descricao "..."`.
 - **Hooks só avisam** ("N mensagens novas de X; leia com `ler`"): SessionStart (id), UserPromptSubmit, PostToolUse (depois
   de cada ferramenta, < 1 ms sem novidade) e Stop (não deixa encerrar com mensagem não lida; vale dentro de `/goal`).
   Só `ler` marca como lida. Sessão ociosa não acorda: quem orquestra liga o vigia num Monitor

@@ -1324,6 +1324,231 @@ _ultimo_tempo_rapido: float = 0.0
 TestCaixasEHooks._ultimo_tempo_rapido = 0.0
 
 
+class TestApresentacao(unittest.TestCase):
+    """Nome e descrição das sessões (pedido de 08/12/2026: sessões na mesma pasta ficavam indistinguíveis)."""
+
+    def setUp(self) -> None:
+        self._tmp = _dir_teste()
+        os.environ["CANAL_DIR"] = self._tmp.name
+        self._presencas: list[Any] = []
+
+    def tearDown(self) -> None:
+        os.environ.pop("CANAL_DIR", None)
+        self._tmp.cleanup()
+
+    def _ativa(self, ident: str) -> None:
+        from presenca import GerenciadorPresenca
+
+        g = GerenciadorPresenca(ident, "proj", "/x", "windows", intervalo=3600)
+        g.renovar()
+        self._presencas.append(g)
+
+    def test_apresentar_e_listar(self) -> None:
+        from apresentacao import apresentar, ler_apresentacao
+        from presenca import formatar_linha_sessao, listar_sessoes_ativas
+
+        self._ativa("claude-acervo-58a9")
+        self._ativa("claude-acervo-77bb")
+        dados = apresentar("claude-acervo-58a9", "Editor Videos Acervo", "edita os vídeos\ndo manual")
+        self.assertEqual(dados["nome"], "editor-videos-acervo")
+        self.assertEqual(dados["descricao"], "edita os vídeos do manual")
+        self.assertEqual(ler_apresentacao("claude-acervo-58a9")["nome"], "editor-videos-acervo")
+        lista = {s["id"]: s for s in listar_sessoes_ativas("claude-acervo-58a9")}
+        self.assertEqual(lista["claude-acervo-58a9"]["nome"], "editor-videos-acervo")
+        self.assertEqual(lista["claude-acervo-58a9"]["descricao"], "edita os vídeos do manual")
+        self.assertIsNone(lista["claude-acervo-77bb"]["nome"])
+        linha = formatar_linha_sessao(lista["claude-acervo-58a9"])
+        self.assertIn("editor-videos-acervo", linha)
+        self.assertIn("edita os vídeos do manual", linha)
+        self.assertIn("(sem nome)", formatar_linha_sessao(lista["claude-acervo-77bb"]))
+
+    def test_nome_repetido_entre_ativas_e_recusado(self) -> None:
+        from apresentacao import apresentar
+
+        self._ativa("claude-a-1111")
+        self._ativa("claude-a-2222")
+        apresentar("claude-a-1111", "revisora", "revisa o PR")
+        with self.assertRaises(ValueError) as ctx:
+            apresentar("claude-a-2222", "Revisora", "outra coisa")
+        self.assertIn("já está em uso", str(ctx.exception))
+        self.assertIn("claude-a-1111", str(ctx.exception))
+        # a própria sessão pode se reapresentar com o mesmo nome (troca a descrição)
+        self.assertEqual(apresentar("claude-a-1111", "revisora", "revisa o PR 2")["descricao"], "revisa o PR 2")
+
+    def test_nome_de_sessao_inativa_fica_livre(self) -> None:
+        from apresentacao import apresentar, resolver_id
+
+        apresentar("claude-velha-9999", "revisora", "sessão que já fechou")  # sem presença: inativa
+        self._ativa("claude-nova-1234")
+        apresentar("claude-nova-1234", "revisora", "sessão nova")
+        self.assertEqual(resolver_id("revisora"), "claude-nova-1234")
+
+    def test_nomes_invalidos(self) -> None:
+        from apresentacao import apresentar
+
+        self._ativa("claude-a-1111")
+        self._ativa("claude-a-2222")
+        casos = [
+            ("", "x", "informe um nome"),
+            ("é-acento", "x", "nome inválido"),
+            ("a", "x", "nome inválido"),
+            ("todos", "x", "reservado"),
+            ("claude-a-2222", "x", "id de outra sessão ativa"),
+            ("ok-nome", "", "informe a descrição"),
+            ("ok-nome", "y" * 201, "limite é 200"),
+        ]
+        for nome, desc, trecho in casos:
+            with self.subTest(nome=nome):
+                with self.assertRaises(ValueError) as ctx:
+                    apresentar("claude-a-1111", nome, desc)
+                self.assertIn(trecho, str(ctx.exception))
+
+    def test_trocar_de_nome_libera_o_antigo(self) -> None:
+        from apresentacao import apresentar
+
+        self._ativa("claude-a-1111")
+        self._ativa("claude-a-2222")
+        apresentar("claude-a-1111", "primeiro", "x")
+        apresentar("claude-a-1111", "segundo", "x")
+        self.assertEqual(apresentar("claude-a-2222", "primeiro", "y")["nome"], "primeiro")
+
+    def test_erro_de_gravacao_vira_erro_explicativo(self) -> None:
+        import apresentacao
+        from unittest import mock
+
+        self._ativa("claude-a-1111")
+        with mock.patch.object(apresentacao.os, "replace", side_effect=PermissionError("negado")):
+            with self.assertRaises(OSError) as ctx:
+                apresentacao.apresentar("claude-a-1111", "nome-ok", "desc")
+        self.assertIn("não gravei a apresentação", str(ctx.exception))
+
+    def test_resolver_e_mensagem_com_nome(self) -> None:
+        from apresentacao import apresentar, resolver_id
+        from nucleo import formatar_mensagem_legivel, nome_conversa_dm
+
+        self._ativa("claude-a-1111")
+        self._ativa("claude-a-2222")
+        apresentar("claude-a-1111", "editor", "edita")
+        self.assertEqual(resolver_id("editor"), "claude-a-1111")
+        self.assertEqual(resolver_id("Editor"), "claude-a-1111")
+        self.assertEqual(resolver_id("claude-a-2222"), "claude-a-2222")
+        self.assertEqual(resolver_id("grok-x"), "grok-x")
+        self.assertEqual(resolver_id("todos"), "todos")
+        conv = nome_conversa_dm("claude-a-1111", "claude-a-2222")
+        enviar(conv, "claude-a-1111", "claude-a-2222", "oi")
+        msg = filtrar_novas(conv, "claude-a-2222")[0]
+        self.assertEqual(msg["de_nome"], "editor")
+        self.assertIn("editor (claude-a-1111)", formatar_mensagem_legivel(conv, msg))
+        # remetente sem nome continua aparecendo pelo id
+        enviar(conv, "claude-a-2222", "claude-a-1111", "oi de volta")
+        msg2 = filtrar_novas(conv, "claude-a-1111")[0]
+        self.assertNotIn("de_nome", msg2)
+        self.assertIn("] claude-a-2222 →", formatar_mensagem_legivel(conv, msg2))
+
+    def test_cli_apresentar_e_enviar_por_nome(self) -> None:
+        self._ativa("claude-a-2222")
+        env = {**os.environ, "CANAL_DIR": self._tmp.name}
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
+
+        def cli(*a: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([sys.executable, str(AQUI / "canal.py"), *a], capture_output=True, text=True,
+                                  encoding="utf-8", env=env)
+
+        r = cli("apresentar", "--como", "claude-a-2222", "--nome", "testadora", "--descricao", "roda os testes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("testadora", r.stdout)
+        r = cli("enviar", "--de", "claude-a-1111", "--para", "testadora", "olá")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        from nucleo import nome_conversa_dm
+
+        msgs = filtrar_novas(nome_conversa_dm("claude-a-1111", "claude-a-2222"), "claude-a-2222")
+        self.assertEqual([m["texto"] for m in msgs], ["olá"])
+        self._ativa("claude-a-3333")
+        r = cli("apresentar", "--como", "claude-a-3333", "--nome", "testadora", "--descricao", "x")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("já está em uso", r.stderr)
+
+    def test_mcp_apresentar_sessoes_enviar(self) -> None:
+        from apresentacao import apresentar
+        from nucleo import nome_conversa_dm
+
+        self._ativa("claude-outra-2222")
+        apresentar("claude-outra-2222", "revisora", "revisa o diff")
+        eu = "claude-acervo-58a9"
+        proc = subprocess.Popen(
+            [sys.executable, str(AQUI / "canal_mcp.py")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8",
+            env={**os.environ, "CANAL_DIR": self._tmp.name, "CANAL_COMO": eu},
+        )
+
+        def rpc(i: int, metodo: str, params: dict | None = None) -> dict:
+            assert proc.stdin and proc.stdout
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": metodo, "params": params or {}}) + "\n")
+            proc.stdin.flush()
+            return json.loads(proc.stdout.readline())
+
+        def chamar(i: int, nome: str, args: dict) -> dict:
+            return rpc(i, "tools/call", {"name": nome, "arguments": args})["result"]
+
+        try:
+            rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}})
+            nomes = {t["name"] for t in rpc(2, "tools/list")["result"]["tools"]}
+            self.assertIn("apresentar", nomes)
+            r = chamar(3, "quem_sou", {})
+            self.assertIsNone(r["structuredContent"]["nome"])
+            self.assertIn("apresente-se", r["content"][0]["text"])
+            r = chamar(4, "apresentar", {"nome": "revisora", "descricao": "x"})
+            self.assertTrue(r["isError"])
+            self.assertIn("já está em uso", r["content"][0]["text"])
+            r = chamar(5, "apresentar", {"nome": "editor-videos-acervo", "descricao": "edita os vídeos do manual"})
+            self.assertFalse(r["isError"], r)
+            r = chamar(6, "quem_sou", {})
+            self.assertEqual(r["structuredContent"]["nome"], "editor-videos-acervo")
+            self.assertEqual(r["structuredContent"]["descricao"], "edita os vídeos do manual")
+            # assinar com o nome (`como`) vale como o id da sessão, não cria outra identidade
+            r = chamar(61, "quem_sou", {"como": "revisora"})
+            self.assertEqual(r["structuredContent"]["id"], "claude-outra-2222")
+            r = chamar(7, "sessoes", {})
+            por_id = {s["id"]: s for s in r["structuredContent"]["sessoes"]}
+            self.assertEqual(por_id[eu]["nome"], "editor-videos-acervo")
+            self.assertEqual(por_id["claude-outra-2222"]["descricao"], "revisa o diff")
+            self.assertIn("revisora", r["content"][0]["text"])
+            r = chamar(8, "enviar", {"para": "revisora", "texto": "pode revisar?"})
+            self.assertFalse(r["isError"], r)
+            conv = nome_conversa_dm(eu, "claude-outra-2222")
+            self.assertIn(conv, r["content"][0]["text"])
+            msg = filtrar_novas(conv, "claude-outra-2222")[0]
+            self.assertEqual(msg["de"], eu)
+            self.assertEqual(msg["de_nome"], "editor-videos-acervo")
+            enviar(conv, "claude-outra-2222", eu, "revisado")
+            r = chamar(9, "ler", {})
+            m = r["structuredContent"]["mensagens"][0]
+            self.assertEqual(m["de_nome"], "revisora")
+            self.assertIn("revisora (claude-outra-2222)", r["content"][0]["text"])
+        finally:
+            _encerrar_proc(proc)
+
+    def test_hook_inicio_pede_apresentacao(self) -> None:
+        cwd = Path(self._tmp.name) / "proj"
+        cwd.mkdir()
+        entrada = json.dumps({"session_id": "uuid-apresenta", "cwd": str(cwd)})
+        env = {**os.environ, "CANAL_DIR": self._tmp.name}
+
+        def hook() -> str:
+            r = subprocess.run([sys.executable, str(AQUI / "canal_hook.py"), "inicio"], input=entrada,
+                               capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(cwd))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("apresente-se com `apresentar`", hook())
+        from apresentacao import apresentar
+        from sessao_id import id_da_sessao
+
+        apresentar(id_da_sessao(str(cwd), "uuid-apresenta"), "minha-sessao", "faz coisas")
+        self.assertIn("já se apresentou como `minha-sessao`", hook())
+
+
 class TestRequisicaoInvalida(unittest.TestCase):
     def test_sem_method_com_id(self) -> None:
         from canal_mcp import ServidorCanalMcp

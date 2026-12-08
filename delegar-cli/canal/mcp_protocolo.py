@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 SERVER_NAME = "canal"
-SERVER_VERSION = "1.2.0"
+SERVER_VERSION = "1.3.0"
 
 VERSOES_SUPORTADAS = ["2026-07-28", "2025-11-25", "2025-06-18"]
 VERSAO_NOVA = "2026-07-28"
@@ -19,8 +19,11 @@ INSTRUCTIONS = (
     "Canal de mensagens entre sessões Claude e agentes delegados. "
     "Em dúvida de escopo ou decisão, use perguntar em vez de assumir. "
     "Informe andamento a cada etapa relevante e chame ler entre etapas "
-    "para correções do orquestrador. Use quem_sou para seu id e sessoes "
-    "para ver outras abas ativas antes de enviar mensagem direta."
+    "para correções do orquestrador. Ao começar, apresente-se com apresentar "
+    "(nome curto e único, e uma linha sobre o que esta sessão faz), para as outras "
+    "saberem quem é quem. Use quem_sou para seu id e nome, e sessoes para ver as "
+    "outras abas ativas (id, nome e descrição) antes de enviar mensagem direta; "
+    "em enviar e perguntar, o destino pode ser o id ou o nome."
 )
 
 

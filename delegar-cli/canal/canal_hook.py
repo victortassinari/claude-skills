@@ -59,13 +59,34 @@ def _avisar_se_marca(evento: str, eu: str) -> bool:
     return True
 
 
+def _frase_apresentacao(eu: str) -> str:
+    from apresentacao import ler_apresentacao
+
+    ap = ler_apresentacao(eu)
+    if ap and ap.get("nome"):
+        return (
+            f"Você já se apresentou como `{ap['nome']}` ({ap.get('descricao') or 'sem descrição'}); se a tarefa mudou, "
+            "chame `apresentar` de novo. "
+        )
+    return (
+        "Ao começar a usar o canal, apresente-se com `apresentar` (nome curto e único, ex.: `editor-videos-acervo`, e uma "
+        "linha sobre o que esta sessão faz), para as outras sessões saberem quem é quem. "
+    )
+
+
 def inicio(dados: dict) -> None:
     eu = _id_sessao(dados)
     pasta = Path(__file__).resolve().parent
+    try:
+        apresentacao = _frase_apresentacao(eu)
+    except OSError as erro:
+        print(f"canal_hook inicio: não li a apresentação de {eu}: {erro}", file=sys.stderr)
+        apresentacao = "Apresente-se com `apresentar` (nome e descrição). "
     _contexto(
         "SessionStart",
-        f"Canal de mensagens entre agentes e sessões: o seu id é `{eu}`. Ferramentas do MCP `canal`: `sessoes` (quem está "
-        "ativo), `enviar`/`perguntar` (para outra sessão ou agente), `ler`, `quem_sou`. Os hooks do canal só avisam que há "
+        f"Canal de mensagens entre agentes e sessões: o seu id é `{eu}`. {apresentacao}Ferramentas do MCP `canal`: "
+        "`apresentar` (nome e descrição), `sessoes` (quem está ativo, com nome e descrição), `enviar`/`perguntar` (para "
+        "o id ou o nome de outra sessão ou agente), `ler`, `quem_sou`. Os hooks do canal só avisam que há "
         "mensagem nova; o texto você lê com a ferramenta `ler`. Enquanto orquestra agentes ou espera outra sessão, ligue o "
         f"vigia num Monitor: `python \"{pasta / 'canal.py'}\" vigiar --como {eu}`.",
     )
