@@ -16,6 +16,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -66,6 +67,18 @@ def montar(a):
     return cmd
 
 
+def encerrar(proc):
+    """Encerra o agente e os filhos dele (no Windows, a árvore inteira pelo PID; nunca por nome)."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.terminate()
+        try:
+            proc.wait(15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cli", choices=["grok", "agy", "opencode"], required=True)
@@ -80,6 +93,8 @@ def main():
     p.add_argument("--continuar", help="id da sessão para retomar (agy: conversation_id; opencode: sessionID)")
     p.add_argument("--mensagem", help="mensagem de correção ao retomar")
     p.add_argument("--imprimir", action="store_true")
+    p.add_argument("--partida", type=float, default=5, help="minutos sem NENHUM evento no log até considerar travado na partida (padrão 5)")
+    p.add_argument("--limite", type=float, default=60, help="minutos no total até encerrar o agente (padrão 60)")
     a = p.parse_args()
 
     if not a.modelo and a.cli != "grok":
@@ -91,9 +106,28 @@ def main():
     log = Path(a.log)
     log.parent.mkdir(parents=True, exist_ok=True)
     modo_abertura = "a" if a.continuar else "w"
+    tamanho_antes = log.stat().st_size if (a.continuar and log.exists()) else 0
+    inicio = time.monotonic()
+    motivo = ""
     with open(log, modo_abertura, encoding="utf-8") as saida:
-        rc = subprocess.run(cmd, cwd=a.dir, stdout=saida, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
-    print(f"[delegar] {a.cli} terminou com código {rc}; log em {log}", flush=True)
+        proc = subprocess.Popen(cmd, cwd=a.dir, stdout=saida, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        # Vigia: já aconteceu de o opencode ficar preso na partida por mais de 1 hora sem escrever nada no log.
+        while proc.poll() is None:
+            time.sleep(10)
+            passou = (time.monotonic() - inicio) / 60
+            if passou > a.partida and log.stat().st_size <= tamanho_antes:
+                motivo = f"travou na partida: nenhum evento em {a.partida:g} min"
+            elif passou > a.limite:
+                motivo = f"passou do limite de {a.limite:g} min"
+            if motivo:
+                encerrar(proc)
+                break
+        rc = proc.wait()
+    if motivo:
+        print(f"[delegar] {a.cli} ENCERRADO ({motivo}); log em {log}. Dispare de novo ou troque de CLI.", flush=True)
+        rc = 3
+    else:
+        print(f"[delegar] {a.cli} terminou com código {rc}; log em {log}", flush=True)
     subprocess.run([sys.executable, str(AQUI / "resumo.py"), str(log), "--curto"])
     sys.exit(rc)
 

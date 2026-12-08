@@ -12,6 +12,7 @@ sai da cota dele, não da do Claude.
 Scripts em `scripts/` (Python 3, sem dependências):
 
 - `delegar.py`: monta e roda o comando certo para cada CLI, grava o log e imprime o resumo no fim.
+- `cotas.py`: quanto resta dos planos (grok, agy, opencode) em poucas linhas. Rode ao delegar e ao fim de cada rodada.
 - `resumo.py`: lê o log (grok, agy ou opencode, detecta sozinho) e mostra estado, sessão, passos (ferramenta + alvo), tokens e
   resposta final. `--curto` para o mínimo, `--vivo` para o último passo de um log ainda sendo escrito.
 
@@ -35,6 +36,13 @@ opencode models     # provedor/modelo (ex.: opencode-go/deepseek-v4.1-flash, ope
 - Prefira o modelo mais leve que resolve. Ordem prática: tarefa mecânica (porte, renomear, texto curto) no nível
   low/flash; código e texto normal no medium; revisão, arquitetura e ideias que precisam de raciocínio no high/pro.
   Respeite o que o usuário pediu (ex.: "não precisa ser o high").
+
+### Cotas: acompanhar sempre
+
+`python <skill>/scripts/cotas.py` antes de uma leva de delegações e ao fim de cada rodada, e diga ao usuário quanto resta.
+Atenção ao sentido de cada número: o grok mostra o percentual **já usado** na semana; o agy mostra o **restante** (semanal e
+de 5 horas, por família de modelo); o opencode mostra o uso do dia, e o limite do plano OpenCode Go só aparece no painel do
+site. Perto do fim de uma cota, passe as tarefas ao CLI que ainda tem folga.
 
 ## 2. Qual tipo de tarefa, e como cada uma muda
 
@@ -70,7 +78,9 @@ python <skill>/scripts/delegar.py --cli opencode --modelo opencode-go/deepseek-v
   --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/oc-<nome>.jsonl" --titulo "<nome>"
 ```
 
-`--imprimir` mostra o comando sem rodar. Para código, antes: `git -C <pasta> add -A && git commit -m partida` (ou anote o
+`--imprimir` mostra o comando sem rodar. O disparador tem um **vigia**: se nenhum evento chegar ao log em `--partida`
+minutos (padrão 5), ou se passar de `--limite` (padrão 60), ele encerra o agente pelo PID e sai com código 3. Aí dispare
+de novo ou troque de CLI. Dê `--limite` maior para tarefa grande de código. Para código, antes: `git -C <pasta> add -A && git commit -m partida` (ou anote o
 sha atual) para ter contra o que comparar.
 
 Por baixo, os comandos são:
@@ -117,6 +127,9 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
 - **grok escreve "model: grok-4.7-high" no fim da resposta** mesmo rodando o Composer: é texto do modelo, não o modelo
   real. Quem diz o modelo que rodou é o `init` do log (o resumo mostra) e `grok usage <sessão>` (`primaryModelId`).
 - **agy termina sem fazer nada**: faltou `--dangerously-skip-permissions` no modo `-p`.
+- **opencode preso na partida** (visto em 12/2026): o `opencode run` registrou "cli starting" e nunca criou a sessão; o
+  log ficou vazio por mais de 1 hora, enquanto outras execuções pelo mesmo serviço funcionavam. Disparar de novo resolveu.
+  O vigia do `delegar.py` pega isso sozinho; sem ele, confira com `resumo.py --vivo` uns 3 minutos depois de disparar.
 - **opencode parado, sem saída**: o erro real fica no log do próprio opencode
   (`~/.local/share/opencode/log/<data>.log`, procure `service=llm` com `ERROR`, `statusCode` e `message`). Créditos
   insuficientes: provedor errado (seção 1). Esquema de ferramentas rejeitado (alguns modelos): tente outro modelo ou `--pure`.
