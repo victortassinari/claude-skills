@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Dispara uma tarefa num agente de outro CLI (agy ou opencode), sem tela, gravando o log em JSON.
+"""Dispara uma tarefa num agente de outro CLI (grok, agy ou opencode), sem tela, gravando o log em JSON.
 
 Uso:
+  python delegar.py --cli grok     --modelo composer-2.5              --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py --cli agy      --modelo gemini-4-neon-medium      --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py --cli opencode --modelo opencode-go/deepseek-v4-pro --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py ... --continuar <id-da-sessão> --mensagem "ajuste: ..."    retoma a mesma sessão com uma correção
@@ -34,7 +35,16 @@ def montar(a):
             sys.exit(f"arquivo de tarefa não encontrado: {a.tarefa}")
         msg = f"{ABERTURA[a.modo]} Leia o arquivo {tarefa} inteiro e execute a tarefa descrita nele. Ao terminar, responda no formato pedido no fim do arquivo."
     exe = shutil.which(a.cli) or a.cli
-    if a.cli == "agy":
+    if a.cli == "grok":
+        cmd = [exe, "-p", msg, "-m", a.modelo or "composer-2.5", "--output-format", "stream-json", "--always-approve",
+               "--cwd", str(Path(a.dir).resolve()), "--no-memory"]
+        if tarefa and tarefa.parent != Path(a.dir).resolve():
+            cmd += ["--add-dir", str(tarefa.parent)]
+        if a.esforco:
+            cmd += ["--reasoning-effort", a.esforco]
+        if a.continuar:
+            cmd += ["--resume", a.continuar]
+    elif a.cli == "agy":
         cmd = [exe, "-p", msg, "--model", a.modelo, "--output-format", "stream-json", "--dangerously-skip-permissions"]
         if a.sandbox:
             cmd.append("--sandbox")
@@ -58,20 +68,22 @@ def montar(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--cli", choices=["agy", "opencode"], required=True)
-    p.add_argument("--modelo", required=True, help="agy: id de `agy models`; opencode: provedor/modelo de `opencode models`")
+    p.add_argument("--cli", choices=["grok", "agy", "opencode"], required=True)
+    p.add_argument("--modelo", help="grok: id de `grok models` (padrão composer-2.5); agy: id de `agy models`; opencode: provedor/modelo de `opencode models`")
     p.add_argument("--dir", required=True, help="pasta de trabalho do agente")
     p.add_argument("--tarefa", help="arquivo .md com a tarefa (obrigatório, exceto com --continuar)")
     p.add_argument("--log", required=True, help="arquivo .jsonl de saída")
     p.add_argument("--modo", choices=["leitura", "escrita"], default="leitura")
     p.add_argument("--sandbox", action="store_true", help="agy: restringe o terminal (bom quando a tarefa não precisa de comandos)")
-    p.add_argument("--esforco", choices=["low", "medium", "high", "xhigh", "max"], help="agy: --effort")
+    p.add_argument("--esforco", choices=["low", "medium", "high", "xhigh", "max"], help="agy: --effort; grok: --reasoning-effort")
     p.add_argument("--titulo", help="opencode: título da sessão")
     p.add_argument("--continuar", help="id da sessão para retomar (agy: conversation_id; opencode: sessionID)")
     p.add_argument("--mensagem", help="mensagem de correção ao retomar")
     p.add_argument("--imprimir", action="store_true")
     a = p.parse_args()
 
+    if not a.modelo and a.cli != "grok":
+        sys.exit("--modelo é obrigatório para agy e opencode")
     cmd = montar(a)
     if a.imprimir:
         print(subprocess.list2cmdline(cmd))

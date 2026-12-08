@@ -6,7 +6,8 @@ Uso:
   python resumo.py <log.jsonl> --curto     só o estado, a contagem e as últimas linhas da resposta
   python resumo.py <log.jsonl> --vivo      mostra o andamento de um log que ainda está sendo escrito (último passo)
 
-Reconhece sozinho o formato: agy (`{"event": ...}`) ou opencode (`{"type": ..., "part": ...}`).
+Reconhece sozinho o formato: agy (`{"event": ...}`), opencode (`{"type": ..., "part": ...}`) ou grok
+(`{"type": "system"|"assistant"|"tool_call"|"result", "session_id": ...}`).
 Linhas que não são JSON (erros do CLI, avisos) aparecem como "AVISO", porque costumam explicar falhas.
 """
 import json
@@ -96,6 +97,43 @@ def resumir_opencode(eventos):
     return r
 
 
+def resumir_grok(eventos):
+    r = {"cli": "grok", "sessao": None, "modelo": None, "passos": [], "tokens": {"entrada": 0, "saida": 0}, "resposta": "", "estado": "em andamento"}
+    textos = []
+    for e in eventos:
+        r["sessao"] = r["sessao"] or e.get("session_id")
+        t = e.get("type")
+        if t == "system" and e.get("subtype") == "init":
+            r["modelo"] = e.get("model")
+        elif t == "tool_call" and e.get("subtype") == "completed":
+            tc = e.get("tool_call") or {}
+            for chave, val in tc.items():
+                if not isinstance(val, dict):
+                    continue
+                if chave == "function":
+                    try:
+                        args = json.loads(val.get("arguments") or "{}")
+                    except json.JSONDecodeError:
+                        args = val.get("arguments")
+                    nome = val.get("name")
+                else:
+                    args = (val or {}).get("args")
+                    nome = chave.replace("ToolCall", "")
+                falhou = "error" in ((val or {}).get("result") or {})
+                r["passos"].append((nome, alvo_de(args) + (" [erro]" if falhou else "")))
+        elif t == "assistant":
+            for bloco in (e.get("message") or {}).get("content") or []:
+                if bloco.get("type") == "text":
+                    textos.append(bloco.get("text", ""))
+        elif t == "result":
+            u = e.get("usage") or {}
+            r["tokens"]["entrada"] += u.get("inputTokens", 0)
+            r["tokens"]["saida"] += u.get("outputTokens", 0)
+            r["estado"] = "ERRO" if e.get("is_error") else e.get("subtype", "fim")
+    r["resposta"] = textos[-1] if textos else ""
+    return r
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -105,8 +143,12 @@ def main():
     if not eventos:
         print("Nenhum evento JSON no log." + (" Avisos:\n" + "\n".join(avisos[-10:]) if avisos else ""))
         sys.exit(2)
-    eh_agy = any("event" in e for e in eventos)
-    r = resumir_agy(eventos) if eh_agy else resumir_opencode(eventos)
+    if any("event" in e for e in eventos):
+        r = resumir_agy(eventos)
+    elif any("part" in e for e in eventos):
+        r = resumir_opencode(eventos)
+    else:
+        r = resumir_grok(eventos)
 
     cab = f"[{r['cli']}] estado: {r['estado']} | sessão: {r['sessao']} | passos: {len(r['passos'])} | tokens: {r['tokens']['entrada']} entrada, {r['tokens']['saida']} saída"
     if r.get("modelo"):
