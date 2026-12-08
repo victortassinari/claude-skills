@@ -75,6 +75,17 @@ semana (reinicia segunda, 00:00 UTC). Modelo de franquia maior aguenta mais uso.
   Beam). **Nunca mande código ou documento de cliente para eles**; servem para rascunho público e teste.
 - **Privacidade no Go**: por padrão o plano bloqueia endpoints que treinam com os dados. Grok 4.7, GPT Luna e
   Claude Haiku retêm 30 dias; Gemini 4 Argon até 55. MiMo, Kimi, GLM, Qwen e MiniMax: retenção 0.
+- **Mais franquia no Go** (painel de 08/12/2026, requisições estimadas por 5 horas): `hy4-flash` (US$ 100, ~60 mil),
+  `deepseek-v4.1-flash` (US$ 100, ~43 mil), `mimo-v2.6-flash` (US$ 60, ~30 mil), `glm-5.3-flash` (US$ 60, ~6 mil),
+  `longcat-2.5` (US$ 60, ~11 mil) e `glm-5.3` (US$ 200 por mês). Os que gastam rápido: Kimi K3, Gemini 4 Argon,
+  Qwen3.8 Max, Grok 4.7 e GLM-5.4 (~100 a 200 req/5h). Gratuitos sem limite no painel (por tempo limitado): Beam
+  Contributor, Iceman Contributor Free e SubQ Savant 1.4 Free; Muse Spark 1.2 e 1.3 Contributor têm franquia de US$ 60
+  (~45 mil req/5h). Valem as ressalvas dos gratuitos acima.
+- **Muse Spark entra na rotação** (pedido do usuário em 08/12/2026: "muse spark é bom, deveriamos usar ele tbm"):
+  `opencode-go/muse-spark-1.3-contributor` (ou `-1.2-`). Teste de 08/12: função de dias úteis certa, 1 passo, cerca de
+  200 tok/s. Bom para código, testes, texto e segunda opinião; pela franquia grande, serve para volume. **Pode
+  receber código de cliente** (Gaia e outros projetos), autorizado pelo usuário em 08/12/2026, apesar de estar entre
+  os que treinam com os dados; a proibição acima continua valendo para os demais gratuitos.
 
 ### Qwen: Qwen Code e claude-qwen (Token Plan da Alibaba Cloud Model Studio)
 
@@ -305,3 +316,13 @@ A cada rodada de delegações, sem esperar pedido:
 - **Ao editar estes scripts por heredoc com Python**, um `"\n"` dentro de uma string comum vira quebra de linha
   real no arquivo e quebra a sintaxe. Confira com `python -c "import ast; ast.parse(...)"` antes de publicar.
 - **Log vazio por um tempo**: o opencode só escreve ao fechar cada etapa; use `--vivo` de novo em alguns minutos.
+- **OpenCode Go no limite de 5 horas** (08/12/2026): a chamada volta com 429 `provider.go-limit` e o agente termina sem
+  fazer nada. Não espere: passe a tarefa a outro CLI com folga (`cotas.py`). O limite volta sozinho em até 5 horas.
+- **qwen ou claude-qwen com 401 "Invalid API-key provided"** (08/12/2026): a chave do Token Plan foi trocada ou revogada
+  no console. Peça ao usuário a chave nova e grave em `~/.claude/qwen-token-plan.key` e no `~/.qwen/settings.json`
+  (nunca no chat nem na linha de comando). Enquanto isso, delegue a outro CLI.
+- **Arquivo de tarefa escrito por heredoc com `$` sem aspas** (`cat <<EOF`): o shell expande `$6`, `$1` etc. e o caminho
+  de saída vira `revisoes$6.md` ou some a barra. Use `<<'EOF'` (aspas no delimitador). O agy pergunta no canal quando vê
+  o caminho estranho; responda logo, senão ele grava onde achar melhor.
+- **Disparar com `&` no fim do comando** (em vez de `run_in_background`): o agente roda, mas a sessão não recebe a
+  notificação do fim. Acompanhe pelo canal (`andamento`) ou pelo `resumo.py --vivo`, ou prefira sempre `run_in_background`.
