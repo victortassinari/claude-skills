@@ -494,6 +494,9 @@ def mensagem_enderecada_a(
     dono: str | None,
     todas_broadcast: bool = False,
 ) -> bool:
+    if msg.get("tipo") == "abertura":
+        # A abertura é metadado da conversa (dono, título, pasta): lida por ler_abertura, nunca conta como mensagem nova.
+        return False
     para = msg.get("para")
     if para == como:
         return True
