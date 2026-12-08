@@ -161,7 +161,9 @@ class ServidorCanalMcp:
         self,
         conversa: str | None,
         para: str | None,
+        eu: str | None = None,
     ) -> tuple[str, str]:
+        eu = eu or self.como
         para_val = (para or "orquestrador").strip()
         conv = self._conversa_explicita(conversa)
         if conv:
@@ -173,10 +175,31 @@ class ServidorCanalMcp:
                 "informe conversa (ou CANAL_CONVERSA) para falar com o orquestrador, "
                 "ou use para com o id de outra sessão"
             )
-        conv_dm = abrir_dm_se_necessario(self.como, para_val, self.como)
+        conv_dm = abrir_dm_se_necessario(eu, para_val, eu)
         return conv_dm, para_val
 
     def ferramentas(self) -> list[dict[str, Any]]:
+        """As ferramentas, todas com o argumento opcional `como`: agente cujo CLI inicia o MCP num serviço compartilhado (o
+        opencode) não tem identidade própria no processo, então diz quem é em cada chamada."""
+        saida = []
+        for f in self._ferramentas_base():
+            esquema = dict(f["inputSchema"])
+            props = dict(esquema.get("properties") or {})
+            props["como"] = {
+                "type": "string",
+                "description": "Sua identidade no canal, quando quem delegou a informou (ex.: opencode-merge-r). Sem ela, vale a do processo.",
+            }
+            props.setdefault("conversa", {
+                "type": ["string", "null"],
+                "description": "Conversa do canal (a que quem delegou informou). Sem ela, a padrão do processo.",
+            })
+            esquema["type"] = "object"
+            esquema["properties"] = props
+            esquema["additionalProperties"] = False
+            saida.append({**f, "inputSchema": esquema})
+        return saida
+
+    def _ferramentas_base(self) -> list[dict[str, Any]]:
         return [
             {
                 "name": "quem_sou",
@@ -329,12 +352,14 @@ class ServidorCanalMcp:
             },
         ]
 
-    def _coletar_mensagens_ler(self, conversa: str | None) -> list[dict[str, Any]]:
+    def _coletar_mensagens_ler(self, conversa: str | None, eu: str | None = None, todas: bool | None = None) -> list[dict[str, Any]]:
+        eu = eu or self.como
+        todas = self.ler_todos_broadcast if todas is None else todas
         alvos = [conversa] if conversa else listar_conversas()
         saida: list[dict[str, Any]] = []
         for c in alvos:
             for m in filtrar_novas(
-                c, self.como, todas_broadcast=self.ler_todos_broadcast
+                c, eu, todas_broadcast=todas
             ):
                 saida.append(
                     {
@@ -347,7 +372,7 @@ class ServidorCanalMcp:
                         "quando": m.get("quando"),
                     }
                 )
-        sincronizar_marca_caixa(self.como, todas_broadcast=self.ler_todos_broadcast)
+        sincronizar_marca_caixa(eu, todas_broadcast=todas)
         return saida
 
     def chamar(
@@ -357,12 +382,15 @@ class ServidorCanalMcp:
         ctx: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         ctx = ctx or {}
+        eu = str(argumentos.get("como") or "").strip() or self.como
+        todas = self.ler_todos_broadcast or bool(argumentos.get("como"))
         try:
             if nome == "quem_sou":
                 canal = str(resolver_canal_dir())
-                vigia = f"python {AQUI / 'canal.py'} vigiar --como {self.como}"
+                vigia = f"python {AQUI / 'canal.py'} vigiar --como {eu}"
                 estruturado = {
-                    "id": self.como,
+                    "id": eu,
+                    "conversa": self._conversa_explicita(argumentos.get("conversa")),
                     "projeto": self.projeto,
                     "pasta": self.pasta,
                     "ambiente": self.ambiente,
@@ -372,7 +400,7 @@ class ServidorCanalMcp:
                 texto = "\n".join(f"{k}: {v}" for k, v in estruturado.items())
                 return _texto_resultado(texto, estruturado=estruturado)
             if nome == "sessoes":
-                lista = listar_sessoes_ativas(self.como)
+                lista = listar_sessoes_ativas(eu)
                 linhas = [formatar_linha_sessao(s) for s in lista]
                 texto = "\n".join(linhas) if linhas else "(nenhuma sessão ativa)"
                 return _texto_resultado(texto, estruturado={"sessoes": lista})
@@ -380,10 +408,11 @@ class ServidorCanalMcp:
                 conv, dest = self._resolver_conversa_e_para(
                     argumentos.get("conversa"),
                     argumentos.get("para"),
+                    eu,
                 )
                 mid = enviar(
                     conv,
-                    self.como,
+                    eu,
                     dest,
                     argumentos["texto"],
                     tipo=argumentos.get("tipo") or "aviso",
@@ -395,12 +424,13 @@ class ServidorCanalMcp:
                 conv, dest = self._resolver_conversa_e_para(
                     argumentos.get("conversa"),
                     para_arg or "orquestrador",
+                    eu,
                 )
                 bruto_seg = argumentos.get("segundos")
                 segundos = 600 if bruto_seg is None else int(bruto_seg)
                 mid = enviar(
                     conv,
-                    self.como,
+                    eu,
                     dest,
                     argumentos["texto"],
                     tipo="pergunta",
@@ -427,7 +457,7 @@ class ServidorCanalMcp:
 
                 resp = aguardar_resposta_pergunta(
                     conv,
-                    self.como,
+                    eu,
                     mid,
                     segundos,
                     esperado_de=dest,
@@ -451,11 +481,11 @@ class ServidorCanalMcp:
                         f"({m.get('tipo')}): {m.get('texto')}"
                     )
                 partes.append(str(resp.get("texto", "")))
-                sincronizar_marca_caixa(self.como, todas_broadcast=self.ler_todos_broadcast)
+                sincronizar_marca_caixa(eu, todas_broadcast=todas)
                 return _texto_resultado("\n".join(partes))
             if nome == "ler":
                 conv = self._conversa_explicita(argumentos.get("conversa"))
-                mensagens = self._coletar_mensagens_ler(conv)
+                mensagens = self._coletar_mensagens_ler(conv, eu, todas)
                 linhas = [
                     formatar_mensagem_legivel(m["conversa"], m) for m in mensagens
                 ]
@@ -468,7 +498,7 @@ class ServidorCanalMcp:
                 dono = resolver_destino_orquestrador(conv)
                 mid = enviar(
                     conv,
-                    self.como,
+                    eu,
                     dono,
                     argumentos["texto"],
                     tipo="andamento",
