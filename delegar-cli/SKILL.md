@@ -1,6 +1,6 @@
 ---
 name: delegar-cli
-description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5 e opencode com DeepSeek V4.1 Flash como padrões, agy/Antigravity com Gemini e outros) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
+description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5, opencode com DeepSeek V4.1 Flash e agy/Antigravity com Gemini, os três como padrões, inclusive para código) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
 ---
 
 # Delegar a outros CLIs (grok, agy, opencode)
@@ -20,14 +20,15 @@ Modelos de arquivo de tarefa por tipo de trabalho: `references/modelos-de-tarefa
 
 ## 1. Antes: conferir o que existe
 
-**Padrões (preferência do usuário), inclusive para escrever código:**
+**Padrões (preferência do usuário), os três também para escrever código:**
 
 - **grok com `composer-2.5`**;
 - **opencode com `opencode-go/deepseek-v4.1-flash`** (rápido e barato; o `deepseek-v4-pro` fica para revisão ou raciocínio
-  mais pesado).
+  mais pesado);
+- **agy com `gemini-4-neon-medium`** (o `-low` basta para tarefa mecânica; o `-high` raramente é preciso).
 
-Divida o trabalho entre os dois (cada um com a sua cota). O agy (Gemini) entra quando a tarefa pede outra família de modelo
-(segunda opinião, ideias diversas) ou quando as cotas dos padrões apertarem. Modelo leve escrevendo código pede **tarefa bem
+Distribua o trabalho entre os três, cada um com a sua cota, e use a diferença de famílias a seu favor: quem escreveu o
+código não revisa o próprio código; um dos outros dois revisa. Modelo leve escrevendo código pede **tarefa bem
 cortada**: arquivos e padrão a copiar nomeados, critério de pronto verificável e o diff conferido por você.
 
 ```bash
@@ -137,6 +138,9 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
 - **grok escreve "model: grok-4.7-high" no fim da resposta** mesmo rodando o Composer: é texto do modelo, não o modelo
   real. Quem diz o modelo que rodou é o `init` do log (o resumo mostra) e `grok usage <sessão>` (`primaryModelId`).
 - **agy termina sem fazer nada**: faltou `--dangerously-skip-permissions` no modo `-p`.
+- **Conexão caiu no meio** (`ECONNRESET`, `Transport`, erro de rede no fim do log): não recomece do zero. Retome a mesma
+  sessão com `--continuar <sessão> --mensagem "A conexão caiu. Continue de onde parou e grave o resultado."`: o agente
+  mantém o que já leu.
 - **opencode preso na partida** (visto em 12/2026): o `opencode run` registrou "cli starting" e nunca criou a sessão; o
   log ficou vazio por mais de 1 hora, enquanto outras execuções pelo mesmo serviço funcionavam. Disparar de novo resolveu.
   O vigia do `delegar.py` pega isso sozinho; sem ele, confira com `resumo.py --vivo` uns 3 minutos depois de disparar.

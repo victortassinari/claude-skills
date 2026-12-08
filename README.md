@@ -53,7 +53,7 @@ Vídeo de demonstração narrado de um app web, como código: tela gravada por r
 
 ## delegar-cli
 
-O Claude passa trabalho a agentes de outros CLIs, que rodam sem tela em segundo plano: **grok** (Grok Build, com o **Composer 2.5** como padrão), **agy** (Antigravity, Gemini e outros) e **opencode** (DeepSeek V4.1 Flash pelo OpenCode Go como padrão, e outros). Serve para implementar código, revisar um diff, gerar ideias com modelos diferentes, pesquisar e escrever documentação e testes.
+O Claude passa trabalho (inclusive escrever código) a agentes de outros CLIs, que rodam sem tela em segundo plano: **grok** (Grok Build, com o **Composer 2.5** como padrão), **agy** (Antigravity, Gemini Neon como padrão, e outros) e **opencode** (DeepSeek V4.1 Flash pelo OpenCode Go como padrão, e outros). Serve para implementar código, revisar um diff, gerar ideias com modelos diferentes, pesquisar e escrever documentação e testes.
 
 - **Economia de tokens:** o agente lê e tenta por conta dele. O Claude escreve a tarefa num arquivo, acompanha por um resumo de poucas linhas (`scripts/resumo.py`, que entende o log dos três CLIs) e confere só o resultado.
 - **Controle:** `scripts/delegar.py` monta o comando certo de cada CLI, grava o log em JSON e retoma a mesma sessão para corrigir o rumo (`--continuar`).
