@@ -41,7 +41,13 @@ def montar(a):
         cmd = [exe, "-p", msg, "-m", a.modelo or "composer-2.5", "--output-format", "stream-json", "--always-approve",
                "--cwd", str(Path(a.dir).resolve()), "--no-memory"]
         if tarefa and tarefa.parent != Path(a.dir).resolve():
-            cmd += ["--add-dir", str(tarefa.parent)]
+            # O grok recusa --add-dir de pasta que ele não marcou como confiável ("not trusted"), e a confiança só se dá
+            # na tela dele. Então a tarefa vai no próprio texto da mensagem (limite do Windows: ~32 mil caracteres).
+            texto = tarefa.read_text(encoding="utf-8")
+            if len(texto) > 25000:
+                sys.exit("tarefa grande demais para ir na mensagem do grok: ponha o arquivo dentro de --dir")
+            cmd[2] = (f"{ABERTURA[a.modo]} Execute a tarefa abaixo. Arquivos fora da pasta de trabalho que ela mandar gravar "
+                      f"você não consegue gravar: ponha esse conteúdo na resposta final.\n\n{texto}")
         if a.esforco:
             cmd += ["--reasoning-effort", a.esforco]
         if a.continuar:
