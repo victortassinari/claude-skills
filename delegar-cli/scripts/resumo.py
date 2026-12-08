@@ -152,6 +152,9 @@ def main():
         sys.exit(1)
     modo = sys.argv[2] if len(sys.argv) > 2 else ""
     eventos, avisos = ler(sys.argv[1])
+    if not eventos and modo == "--json":
+        print(json.dumps({"estado": "ERRO: nenhum evento no log" + (f" ({avisos[-1]})" if avisos else "")}, ensure_ascii=False))
+        return
     if not eventos:
         print("Nenhum evento JSON no log." + (" Avisos:\n" + "\n".join(avisos[-10:]) if avisos else ""))
         sys.exit(2)
