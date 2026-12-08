@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Resume o log de um agente delegado (agy em stream-json ou opencode em --format json) sem gastar tokens do Claude.
+
+Uso:
+  python resumo.py <log.jsonl>             passos (ferramenta + alvo), tokens e resposta final
+  python resumo.py <log.jsonl> --curto     só o estado, a contagem e as últimas linhas da resposta
+  python resumo.py <log.jsonl> --vivo      mostra o andamento de um log que ainda está sendo escrito (último passo)
+
+Reconhece sozinho o formato: agy (`{"event": ...}`) ou opencode (`{"type": ..., "part": ...}`).
+Linhas que não são JSON (erros do CLI, avisos) aparecem como "AVISO", porque costumam explicar falhas.
+"""
+import json
+import sys
+from pathlib import Path
+
+LIMITE_ALVO = 110
+LIMITE_RESPOSTA = 2500
+
+
+def curto(txt, n=LIMITE_ALVO):
+    txt = " ".join(str(txt).split())
+    return txt if len(txt) <= n else txt[: n - 3] + "..."
+
+
+def alvo_de(params):
+    """Extrai o argumento mais informativo de uma chamada de ferramenta."""
+    if not isinstance(params, dict):
+        return curto(params)
+    for chave in ("CommandLine", "command", "Path", "path", "filePath", "file_path", "pattern", "Query", "query", "url"):
+        if chave in params:
+            return curto(params[chave])
+    return curto(json.dumps(params, ensure_ascii=False))
+
+
+def ler(caminho):
+    eventos, avisos = [], []
+    for linha in Path(caminho).read_text(encoding="utf-8", errors="replace").splitlines():
+        linha = linha.strip()
+        if not linha:
+            continue
+        try:
+            eventos.append(json.loads(linha))
+        except json.JSONDecodeError:
+            avisos.append(curto(linha, 200))
+    return eventos, avisos
+
+
+def resumir_agy(eventos):
+    r = {"cli": "agy", "sessao": None, "modelo": None, "passos": [], "tokens": {"entrada": 0, "saida": 0}, "resposta": "", "estado": "em andamento"}
+    texto = []
+    for e in eventos:
+        if e.get("event") == "init":
+            r["sessao"] = e.get("conversation_id")
+            r["modelo"] = (e.get("init") or {}).get("model")
+        s = e.get("step_update") or {}
+        if s.get("step_type") == "tool" and s.get("state") == "DONE":
+            info = s.get("tool_info") or {}
+            r["passos"].append((s.get("tool_name") or info.get("name"), alvo_de(info.get("parameters"))))
+        if s.get("text_delta"):
+            texto.append(s["text_delta"])
+        u = s.get("usage") or {}
+        r["tokens"]["entrada"] += u.get("input_tokens", 0)
+        r["tokens"]["saida"] += u.get("output_tokens", 0)
+        if e.get("event") == "result":
+            res = e.get("result") or {}
+            r["estado"] = res.get("status", "fim")
+            r["resposta"] = res.get("response") or ""
+    if not r["resposta"]:
+        r["resposta"] = "".join(texto)
+    return r
+
+
+def resumir_opencode(eventos):
+    r = {"cli": "opencode", "sessao": None, "modelo": None, "passos": [], "tokens": {"entrada": 0, "saida": 0}, "resposta": "", "estado": "em andamento", "custo": 0.0}
+    ultimo_texto = ""
+    for e in eventos:
+        r["sessao"] = r["sessao"] or e.get("sessionID")
+        p = e.get("part") or {}
+        t = e.get("type")
+        if t == "tool_use":
+            st = p.get("state") or {}
+            marca = "" if st.get("status") in (None, "completed") else f" [{st.get('status')}]"
+            r["passos"].append((p.get("tool"), alvo_de(st.get("input")) + marca))
+        elif t == "text" and p.get("text"):
+            ultimo_texto = p["text"]
+        elif t == "step_finish":
+            tk = p.get("tokens") or {}
+            r["tokens"]["entrada"] += tk.get("input", 0)
+            r["tokens"]["saida"] += tk.get("output", 0)
+            r["custo"] += p.get("cost") or 0
+            if p.get("reason") == "stop":
+                r["estado"] = "fim"
+        elif t == "error":
+            r["estado"] = "ERRO: " + curto(json.dumps(p or e, ensure_ascii=False), 300)
+    r["resposta"] = ultimo_texto
+    return r
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(1)
+    modo = sys.argv[2] if len(sys.argv) > 2 else ""
+    eventos, avisos = ler(sys.argv[1])
+    if not eventos:
+        print("Nenhum evento JSON no log." + (" Avisos:\n" + "\n".join(avisos[-10:]) if avisos else ""))
+        sys.exit(2)
+    eh_agy = any("event" in e for e in eventos)
+    r = resumir_agy(eventos) if eh_agy else resumir_opencode(eventos)
+
+    cab = f"[{r['cli']}] estado: {r['estado']} | sessão: {r['sessao']} | passos: {len(r['passos'])} | tokens: {r['tokens']['entrada']} entrada, {r['tokens']['saida']} saída"
+    if r.get("modelo"):
+        cab += f" | modelo: {r['modelo']}"
+    if r.get("custo"):
+        cab += f" | custo: {r['custo']:.4f}"
+    print(cab)
+
+    if modo == "--vivo":
+        if r["passos"]:
+            print("último passo:", *r["passos"][-1])
+        return
+    if modo != "--curto":
+        for i, (nome, alvo) in enumerate(r["passos"], 1):
+            print(f"{i:3}. {nome}: {alvo}")
+    for a in avisos[-5:]:
+        print("AVISO:", a)
+    resp = r["resposta"].strip()
+    if modo == "--curto":
+        resp = "\n".join(resp.splitlines()[-12:])
+    elif len(resp) > LIMITE_RESPOSTA:
+        resp = resp[:LIMITE_RESPOSTA] + f"\n... (+{len(resp) - LIMITE_RESPOSTA} caracteres; leia o arquivo de resultado que a tarefa mandou gravar)"
+    print("--- resposta final ---")
+    print(resp or "(sem resposta ainda)")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()

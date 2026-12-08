@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Dispara uma tarefa num agente de outro CLI (agy ou opencode), sem tela, gravando o log em JSON.
+
+Uso:
+  python delegar.py --cli agy      --modelo gemini-4-neon-medium      --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
+  python delegar.py --cli opencode --modelo opencode-go/deepseek-v4-pro --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
+  python delegar.py ... --continuar <id-da-sessão> --mensagem "ajuste: ..."    retoma a mesma sessão com uma correção
+  python delegar.py ... --imprimir                                            só mostra o comando, sem rodar
+
+O agente recebe só a instrução de ler o arquivo de tarefa (o texto longo fica no arquivo, não na linha de comando).
+--modo leitura (padrão para revisão e ideias) ou escrita: muda o texto de abertura que reforça o que ele pode tocar.
+Rode em segundo plano pelo seu terminal (o processo termina quando o agente termina). Ao fim, imprime o resumo.
+"""
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+
+ABERTURA = {
+    "leitura": "Você está em modo SÓ LEITURA: não altere, crie nem apague arquivos, exceto o arquivo de resultado que a tarefa manda gravar.",
+    "escrita": "Você pode alterar arquivos SOMENTE dentro do escopo que a tarefa define. Nada fora dele.",
+}
+
+
+def montar(a):
+    tarefa = Path(a.tarefa).resolve() if a.tarefa else None
+    if a.continuar:
+        msg = a.mensagem or "Continue a tarefa."
+    else:
+        if not tarefa or not tarefa.exists():
+            sys.exit(f"arquivo de tarefa não encontrado: {a.tarefa}")
+        msg = f"{ABERTURA[a.modo]} Leia o arquivo {tarefa} inteiro e execute a tarefa descrita nele. Ao terminar, responda no formato pedido no fim do arquivo."
+    exe = shutil.which(a.cli) or a.cli
+    if a.cli == "agy":
+        cmd = [exe, "-p", msg, "--model", a.modelo, "--output-format", "stream-json", "--dangerously-skip-permissions"]
+        if a.sandbox:
+            cmd.append("--sandbox")
+        if a.esforco:
+            cmd += ["--effort", a.esforco]
+        if tarefa and tarefa.parent != Path(a.dir).resolve():
+            cmd += ["--add-dir", str(tarefa.parent)]
+        if a.continuar:
+            cmd += ["--conversation", a.continuar]
+    else:
+        cmd = [exe, "run", "-m", a.modelo, "--format", "json", "--auto"]  # sem --dir: o opencode usa a pasta do processo (cwd)
+        if a.titulo:
+            cmd += ["--title", a.titulo]
+        if a.continuar:
+            cmd += ["-s", a.continuar]
+        else:
+            cmd.append("--archived")
+        cmd.append(msg)
+    return cmd
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--cli", choices=["agy", "opencode"], required=True)
+    p.add_argument("--modelo", required=True, help="agy: id de `agy models`; opencode: provedor/modelo de `opencode models`")
+    p.add_argument("--dir", required=True, help="pasta de trabalho do agente")
+    p.add_argument("--tarefa", help="arquivo .md com a tarefa (obrigatório, exceto com --continuar)")
+    p.add_argument("--log", required=True, help="arquivo .jsonl de saída")
+    p.add_argument("--modo", choices=["leitura", "escrita"], default="leitura")
+    p.add_argument("--sandbox", action="store_true", help="agy: restringe o terminal (bom quando a tarefa não precisa de comandos)")
+    p.add_argument("--esforco", choices=["low", "medium", "high", "xhigh", "max"], help="agy: --effort")
+    p.add_argument("--titulo", help="opencode: título da sessão")
+    p.add_argument("--continuar", help="id da sessão para retomar (agy: conversation_id; opencode: sessionID)")
+    p.add_argument("--mensagem", help="mensagem de correção ao retomar")
+    p.add_argument("--imprimir", action="store_true")
+    a = p.parse_args()
+
+    cmd = montar(a)
+    if a.imprimir:
+        print(subprocess.list2cmdline(cmd))
+        return
+    log = Path(a.log)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    modo_abertura = "a" if a.continuar else "w"
+    with open(log, modo_abertura, encoding="utf-8") as saida:
+        rc = subprocess.run(cmd, cwd=a.dir, stdout=saida, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+    print(f"[delegar] {a.cli} terminou com código {rc}; log em {log}", flush=True)
+    subprocess.run([sys.executable, str(AQUI / "resumo.py"), str(log), "--curto"])
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()
