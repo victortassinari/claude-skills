@@ -35,6 +35,11 @@ def _usuario_windows_para_wsl() -> str | None:
         partes = perfil.strip("/").split("/")
         if len(partes) >= 4 and partes[0] == "mnt" and partes[1] == "c" and partes[2] == "Users":
             return partes[3]
+    # A skill instalada no perfil do Windows (/mnt/c/Users/<usuário>/...) já diz o usuário, sem abrir o cmd.exe, que
+    # custa quase 1 s e roda a cada hook.
+    partes = Path(os.path.abspath(__file__)).parts  # sem resolve(): cada lstat em /mnt/c custa uns 20 ms
+    if len(partes) > 4 and partes[1:4] == ("mnt", "c", "Users"):
+        return partes[4]
     wslenv = os.environ.get("WSLENV", "")
     if "USERNAME" in wslenv.upper():
         try:
