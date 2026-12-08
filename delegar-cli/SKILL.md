@@ -170,8 +170,15 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
 com `initialize`), um CLI (`canal.py`) e hooks do Claude Code (`canal_hook.py`). Detalhes e comandos de registro:
 `canal/README.md`. Pasta comum: `~/.delegar-cli/canal` (no WSL, a mesma pasta do Windows por `/mnt/c`).
 
-- **Cada sessão do Claude Code tem um id** derivado de `CLAUDE_CODE_SESSION_ID` (`claude-<projeto>-<4 hex>`), igual no MCP e
-  nos hooks. Agentes disparados por aqui recebem `CANAL_COMO`/`CANAL_CONVERSA` por variável.
+- **Cada sessão do Claude Code tem um id** derivado de `CLAUDE_CODE_SESSION_ID` (`claude-<projeto>-<4 hex>`), igual no MCP,
+  nos hooks e no CLI. O primeiro a calcular grava em `<canal>/ids/`, e daí em diante vale em qualquer pasta.
+- **Agentes do `delegar.py` entram no canal sozinhos:** o script abre uma conversa em nome da sessão que delegou, passa
+  `CANAL_COMO` (`<cli>-<rótulo>`) e `CANAL_CONVERSA`, põe o protocolo (`quem_sou`, `andamento`, `ler`, `perguntar`) na
+  mensagem de abertura e imprime o comando do vigia. O grok não repassa variáveis ao MCP: para ele vale o registro do
+  agente pela pasta de trabalho (`<canal>/agentes/`, apagado ao terminar). Agentes simultâneos: pastas diferentes.
+  `--sem-canal` desliga; `--canal-como`/`--canal-conversa` escolhem.
+- **Sessão sem o MCP carregado** (aberta antes do registro): use o CLI no terminal dela, sem informar id:
+  `python canal/canal.py quem_sou`, `... ler` (todas as conversas), `... enviar --para <id> "texto"`, `... sessoes`.
 - **Ferramentas:** `quem_sou`, `sessoes` (lista de presença), `enviar`, `perguntar` (espera a resposta até o prazo; sem
   resposta, o agente segue pela opção conservadora e registra), `ler`, `andamento`.
 - **Hooks só avisam** ("N mensagens novas de X; leia com `ler`"): SessionStart (id), UserPromptSubmit, PostToolUse (depois

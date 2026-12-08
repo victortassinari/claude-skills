@@ -71,6 +71,52 @@ class TestEnvioLeitura(unittest.TestCase):
         novas2 = filtrar_novas(nome, "agente-x")
         self.assertEqual(novas2, [])
 
+    def test_id_da_sessao_registrado_vale_em_qualquer_pasta(self) -> None:
+        from sessao_id import id_da_sessao
+
+        primeiro = id_da_sessao("C:/repos/meu-projeto", "sessao-abc")
+        self.assertTrue(primeiro.startswith("claude-meu-projeto-"))
+        self.assertEqual(id_da_sessao("C:/outra/pasta", "sessao-abc"), primeiro)
+
+    def test_id_da_sessao_prefere_a_presenca_do_mcp(self) -> None:
+        import hashlib
+        from sessao_id import id_da_sessao
+
+        suf = hashlib.sha256(b"sessao:sessao-xyz").hexdigest()[:4]
+        pasta = nucleo.resolver_canal_dir() / "presenca"
+        pasta.mkdir(parents=True, exist_ok=True)
+        (pasta / f"claude-projeto-certo-{suf}.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(id_da_sessao("C:/pasta/errada", "sessao-xyz"), f"claude-projeto-certo-{suf}")
+
+    def test_cli_ler_sem_conversa_le_todas(self) -> None:
+        a = abrir_conversa("agente-1", "proj", "um")
+        b = abrir_conversa("agente-2", "proj", "dois")
+        enviar(a, "agente-1", "sessao-q", "primeira")
+        enviar(b, "agente-2", "sessao-q", "segunda")
+        r = subprocess.run([sys.executable, str(Path(__file__).parent / "canal.py"), "ler", "--como", "sessao-q"],
+                           capture_output=True, text=True, encoding="utf-8", env={**os.environ})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("primeira", r.stdout)
+        self.assertIn("segunda", r.stdout)
+        self.assertNotIn("abertura", r.stdout.lower().replace("(aviso)", ""))
+
+    def test_agente_registrado_na_pasta_vira_o_id_sem_variavel(self) -> None:
+        import sessao_id
+
+        pasta = tempfile.mkdtemp()
+        arq = sessao_id.registrar_agente(pasta, "grok-tarefa-x", "orq--tarefa-x")
+        try:
+            antes = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            try:
+                self.assertEqual(sessao_id.id_da_sessao(pasta), "grok-tarefa-x")
+                self.assertEqual(sessao_id.agente_da_pasta(pasta)["conversa"], "orq--tarefa-x")
+            finally:
+                if antes is not None:
+                    os.environ["CLAUDE_CODE_SESSION_ID"] = antes
+        finally:
+            arq.unlink()
+        self.assertIsNone(sessao_id.agente_da_pasta(pasta))
+
     def test_abertura_nao_conta_como_mensagem_nova(self) -> None:
         nome = abrir_conversa("agente-y", "proj", "abertura")
         enviar(nome, "agente-y", "sessao-z", "oi", tipo="aviso")
@@ -249,6 +295,8 @@ class TestMcpSubprocesso(unittest.TestCase):
             r2 = self._rpc(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
             nomes = {t["name"] for t in r2["result"]["tools"]}
             self.assertIn("enviar", nomes)
+            self.assertIsInstance(r2["result"]["ttlMs"], int)
+            self.assertIn(r2["result"]["cacheScope"], ("public", "private"))
             r3 = self._rpc(
                 proc,
                 {
