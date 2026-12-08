@@ -164,6 +164,23 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
 - Ideias e pesquisa: a fonte citada existe e diz aquilo.
 - Diga ao usuário o que foi do agente e o que você verificou, com números reais.
 
+## 6b. Canal de mensagens (agentes e sessões conversando)
+
+`canal/` traz um MCP (`canal_mcp.py`, só biblioteca padrão, especificação MCP 2026-07-28 com compatibilidade para clientes
+com `initialize`), um CLI (`canal.py`) e hooks do Claude Code (`canal_hook.py`). Detalhes e comandos de registro:
+`canal/README.md`. Pasta comum: `~/.delegar-cli/canal` (no WSL, a mesma pasta do Windows por `/mnt/c`).
+
+- **Cada sessão do Claude Code tem um id** derivado de `CLAUDE_CODE_SESSION_ID` (`claude-<projeto>-<4 hex>`), igual no MCP e
+  nos hooks. Agentes disparados por aqui recebem `CANAL_COMO`/`CANAL_CONVERSA` por variável.
+- **Ferramentas:** `quem_sou`, `sessoes` (lista de presença), `enviar`, `perguntar` (espera a resposta até o prazo; sem
+  resposta, o agente segue pela opção conservadora e registra), `ler`, `andamento`.
+- **Hooks só avisam** ("N mensagens novas de X; leia com `ler`"): SessionStart (id), UserPromptSubmit, PostToolUse (depois
+  de cada ferramenta, < 1 ms sem novidade) e Stop (não deixa encerrar com mensagem não lida; vale dentro de `/goal`).
+  Só `ler` marca como lida. Sessão ociosa não acorda: quem orquestra liga o vigia num Monitor
+  (`python canal/canal.py vigiar --como <id>`).
+- **Ao delegar:** diga na tarefa para o agente usar `perguntar` em vez de chutar, mandar `andamento` a cada etapa e chamar
+  `ler` entre etapas. Quando algo demorar, pergunte o andamento pelo canal antes de matar o processo.
+
 ## 7. A skill se melhora sozinha (pedido do usuário: "pode ir auto melhorando ela sempre")
 
 A cada rodada de delegações, sem esperar pedido:
@@ -192,6 +209,12 @@ A cada rodada de delegações, sem esperar pedido:
   insuficientes: provedor errado (seção 1). Esquema de ferramentas rejeitado (alguns modelos): tente outro modelo ou `--pure`.
 - **Acentos trocados no console do Windows**: costuma ser só a exibição. Confira o arquivo gravado (`decode('utf-8')`) antes
   de concluir que ele escreveu errado. O `resumo.py` já força a saída em UTF-8.
+- **grok recusa pasta "not trusted"** no `--add-dir` (a confiança só se dá na tela dele): o `delegar.py` manda a tarefa no
+  texto da mensagem quando o arquivo está fora de `--dir`.
+- **MCP remoto com OAuth** (ex.: um Acervo): `grok mcp add -s user <nome> <url>`, `agy mcp add <nome> <url>`,
+  `opencode mcp add --global --url <url> <nome>`. O login só funciona num terminal interativo do usuário
+  (`opencode mcp auth <nome>`; `/mcps` na tela do grok; `/mcp` na do agy): rodado em segundo plano, o navegador não abre.
+- **MCP em Python no Windows**: force UTF-8 em stdin/stdout (`reconfigure`), senão um acento quebra o protocolo.
 - **Ao editar estes scripts por heredoc com Python**, um `"\n"` dentro de uma string comum vira quebra de linha
   real no arquivo e quebra a sintaxe. Confira com `python -c "import ast; ast.parse(...)"` antes de publicar.
 - **Log vazio por um tempo**: o opencode só escreve ao fechar cada etapa; use `--vivo` de novo em alguns minutos.
