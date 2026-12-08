@@ -13,6 +13,7 @@ O agente recebe só a instrução de ler o arquivo de tarefa (o texto longo fica
 Rode em segundo plano pelo seu terminal (o processo termina quando o agente termina). Ao fim, imprime o resumo.
 """
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -79,6 +80,31 @@ def encerrar(proc):
             proc.kill()
 
 
+HISTORICO = Path.home() / ".delegar-cli" / "historico.jsonl"
+PADRAO = {"grok": "composer-2.5", "opencode": "opencode-go/deepseek-v4.1-flash"}
+
+
+def registrar(a, rc, motivo, segundos, log):
+    """Uma linha por delegação em ~/.delegar-cli/historico.jsonl. O `placar.py` tira as medianas por modelo:
+    uma rodada isolada não diz se um modelo é lento ou cai (a fila do provedor muda de hora em hora)."""
+    try:
+        r = subprocess.run([sys.executable, str(AQUI / "resumo.py"), str(log), "--json"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        m = json.loads(r.stdout or "{}")
+    except (subprocess.TimeoutExpired, json.JSONDecodeError) as erro:
+        print(f"[delegar] aviso: não consegui ler as métricas do log para o histórico: {erro}", flush=True)
+        m = {}
+    estado = str(m.get("estado", ""))
+    ok = rc == 0 and not motivo and not estado.startswith("ERRO")
+    linha = {"quando": time.strftime("%Y-%m-%dT%H:%M:%S"), "cli": a.cli, "modelo": a.modelo or PADRAO.get(a.cli),
+             "modo": a.modo, "retomada": bool(a.continuar), "ok": ok, "rc": rc,
+             "falha": motivo or (estado if not ok else ""), "segundos": round(segundos),
+             "tok_s": m.get("tok_s"), "passos": m.get("passos"), "saida": m.get("saida")}
+    HISTORICO.parent.mkdir(parents=True, exist_ok=True)
+    with open(HISTORICO, "a", encoding="utf-8") as h:
+        h.write(json.dumps(linha, ensure_ascii=False) + "\n")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cli", choices=["grok", "agy", "opencode"], required=True)
@@ -128,6 +154,7 @@ def main():
         rc = 3
     else:
         print(f"[delegar] {a.cli} terminou com código {rc}; log em {log}", flush=True)
+    registrar(a, rc, motivo, time.monotonic() - inicio, log)
     subprocess.run([sys.executable, str(AQUI / "resumo.py"), str(log), "--curto"])
     sys.exit(rc)
 

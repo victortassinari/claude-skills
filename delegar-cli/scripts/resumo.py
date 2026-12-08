@@ -4,6 +4,7 @@
 Uso:
   python resumo.py <log.jsonl>             passos (ferramenta + alvo), tokens e resposta final
   python resumo.py <log.jsonl> --curto     só o estado, a contagem e as últimas linhas da resposta
+  python resumo.py <log.jsonl> --json      métricas numa linha JSON (usado pelo histórico do delegar.py)
   python resumo.py <log.jsonl> --vivo      mostra o andamento de um log que ainda está sendo escrito (último passo)
 
 Reconhece sozinho o formato: agy (`{"event": ...}`), opencode (`{"type": ..., "part": ...}`) ou grok
@@ -74,8 +75,11 @@ def resumir_agy(eventos):
 def resumir_opencode(eventos):
     r = {"cli": "opencode", "sessao": None, "modelo": None, "passos": [], "tokens": {"entrada": 0, "saida": 0}, "resposta": "", "estado": "em andamento", "custo": 0.0}
     ultimo_texto = ""
+    inicio_etapa, gerados, segundos = None, 0, 0.0
     for e in eventos:
         r["sessao"] = r["sessao"] or e.get("sessionID")
+        if e.get("type") == "step_start":
+            inicio_etapa = e.get("timestamp")
         p = e.get("part") or {}
         t = e.get("type")
         if t == "tool_use":
@@ -88,12 +92,20 @@ def resumir_opencode(eventos):
             tk = p.get("tokens") or {}
             r["tokens"]["entrada"] += tk.get("input", 0)
             r["tokens"]["saida"] += tk.get("output", 0)
+            if inicio_etapa and e.get("timestamp"):
+                gerados += tk.get("output", 0) + tk.get("reasoning", 0)
+                segundos += (e["timestamp"] - inicio_etapa) / 1000
+                inicio_etapa = None
             r["custo"] += p.get("cost") or 0
             if p.get("reason") == "stop":
                 r["estado"] = "fim"
         elif t == "error":
             r["estado"] = "ERRO: " + curto(json.dumps(p or e, ensure_ascii=False), 300)
     r["resposta"] = ultimo_texto
+    if segundos > 0:
+        # Aproximado: o tempo da etapa inclui a espera do primeiro token e a ferramenta que rodou nela.
+        r["tok_s"] = round(gerados / segundos, 1)
+        r["ritmo"] = f"{gerados / segundos:.0f} tok/s em {segundos:.0f}s de etapas"
     return r
 
 
@@ -150,9 +162,16 @@ def main():
     else:
         r = resumir_grok(eventos)
 
+    if modo == "--json":
+        print(json.dumps({"estado": r["estado"], "passos": len(r["passos"]), "saida": r["tokens"]["saida"],
+                          "tok_s": r.get("tok_s"), "modelo": r.get("modelo")}, ensure_ascii=False))
+        return
+
     cab = f"[{r['cli']}] estado: {r['estado']} | sessão: {r['sessao']} | passos: {len(r['passos'])} | tokens: {r['tokens']['entrada']} entrada, {r['tokens']['saida']} saída"
     if r.get("modelo"):
         cab += f" | modelo: {r['modelo']}"
+    if r.get("ritmo"):
+        cab += f" | ritmo: {r['ritmo']}"
     if r.get("custo"):
         cab += f" | custo: {r['custo']:.4f}"
     print(cab)
