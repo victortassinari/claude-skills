@@ -20,9 +20,11 @@ from nucleo import (
     sincronizar_marca_caixa,
     formatar_mensagem_legivel,
     listar_conversas,
+    nome_do_remetente,
     resolver_canal_dir,
     resolver_destino_orquestrador,
 )
+from apresentacao import apresentar, ler_apresentacao, resolver_id
 from presenca import (
     GerenciadorPresenca,
     detectar_ambiente,
@@ -164,7 +166,8 @@ class ServidorCanalMcp:
         eu: str | None = None,
     ) -> tuple[str, str]:
         eu = eu or self.como
-        para_val = (para or "orquestrador").strip()
+        # `para` aceita o nome (apresentação) de outra sessão: troca pelo id, que é quem tem a caixa de entrada.
+        para_val = resolver_id((para or "orquestrador").strip()) or "orquestrador"
         conv = self._conversa_explicita(conversa)
         if conv:
             if para_val == "orquestrador":
@@ -205,14 +208,16 @@ class ServidorCanalMcp:
                 "name": "quem_sou",
                 "title": "Quem sou nesta sessão",
                 "description": (
-                    "Mostra seu id nesta sessão, o projeto, a pasta de trabalho e o ambiente. "
-                    "Chame uma vez ao começar para saber como o orquestrador deve vigiar o canal."
+                    "Mostra seu id nesta sessão, seu nome e descrição (se já se apresentou), o projeto, a pasta de "
+                    "trabalho e o ambiente. Chame uma vez ao começar; sem nome, apresente-se com `apresentar`."
                 ),
                 "inputSchema": dict(SCHEMA_VAZIO),
                 "outputSchema": {
                     "type": "object",
                     "properties": {
                         "id": {"type": "string"},
+                        "nome": {"type": ["string", "null"]},
+                        "descricao": {"type": ["string", "null"]},
                         "projeto": {"type": "string"},
                         "pasta": {"type": "string"},
                         "ambiente": {"type": "string"},
@@ -224,11 +229,42 @@ class ServidorCanalMcp:
                 "annotations": ANNOT_LEITURA,
             },
             {
+                "name": "apresentar",
+                "title": "Apresentar-se (nome e descrição)",
+                "description": (
+                    "Dá a esta sessão um nome curto e uma descrição de uma linha (o que ela está fazendo), para as "
+                    "outras saberem quem é quem em `sessoes`. Faça isso ao começar a usar o canal, e de novo quando "
+                    "mudar de tarefa. O id continua valendo; o nome também serve de destino em `enviar`/`perguntar`. "
+                    "Nome: a-z, 0-9, ponto, hífen e sublinhado, de 2 a 40 caracteres, único entre as sessões ativas "
+                    "(repetido é recusado). Ex.: nome='editor-videos-acervo', descricao='edita os vídeos do manual'."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "nome": {"type": "string", "description": "Apelido curto e único (ex.: editor-videos-acervo)."},
+                        "descricao": {"type": "string", "description": "Uma linha: o que esta sessão está fazendo."},
+                    },
+                    "required": ["nome", "descricao"],
+                    "additionalProperties": False,
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "nome": {"type": "string"},
+                        "descricao": {"type": "string"},
+                        "quando": {"type": "string"},
+                    },
+                    "required": ["id", "nome", "descricao"],
+                },
+                "annotations": {**ANNOT_ESCRITA, "idempotentHint": True},
+            },
+            {
                 "name": "sessoes",
                 "title": "Sessões ativas",
                 "description": (
-                    "Lista outras sessões Claude Code (e vigias) ativas nesta máquina. "
-                    "Use antes de enviar mensagem direta para achar o id do destino."
+                    "Lista as sessões Claude Code (e vigias) ativas nesta máquina, com id, nome e descrição. "
+                    "Use antes de enviar mensagem direta para achar o destino (id ou nome)."
                 ),
                 "inputSchema": dict(SCHEMA_VAZIO),
                 "outputSchema": {
@@ -247,7 +283,7 @@ class ServidorCanalMcp:
                 "name": "enviar",
                 "title": "Enviar mensagem",
                 "description": (
-                    "Envia mensagem a outro id (sessão, agente ou orquestrador). "
+                    "Envia mensagem a outro id ou nome (sessão, agente ou orquestrador). "
                     "Sem conversa, abre ou usa dm--<idA>--<idB> com o destino. "
                     "Use para avisos que não precisam bloquear esperando resposta."
                 ),
@@ -270,7 +306,7 @@ class ServidorCanalMcp:
                 "title": "Perguntar e esperar",
                 "description": (
                     "Faz pergunta e espera resposta. O padrão é o dono da conversa com agentes; "
-                    "com para, pergunta a outra sessão Claude na conversa direta (dm). "
+                    "com para (id ou nome), pergunta a outra sessão Claude na conversa direta (dm). "
                     "Use em dúvida de decisão; não chute."
                 ),
                 "inputSchema": {
@@ -311,6 +347,7 @@ class ServidorCanalMcp:
                                     "id": {"type": "integer"},
                                     "conversa": {"type": "string"},
                                     "de": {"type": "string"},
+                                    "de_nome": {"type": ["string", "null"]},
                                     "para": {"type": "string"},
                                     "tipo": {"type": "string"},
                                     "texto": {"type": "string"},
@@ -366,6 +403,7 @@ class ServidorCanalMcp:
                         "id": m.get("id"),
                         "conversa": c,
                         "de": m.get("de"),
+                        "de_nome": nome_do_remetente(m),
                         "para": m.get("para"),
                         "tipo": m.get("tipo"),
                         "texto": m.get("texto"),
@@ -382,14 +420,18 @@ class ServidorCanalMcp:
         ctx: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         ctx = ctx or {}
-        eu = str(argumentos.get("como") or "").strip() or self.como
         todas = self.ler_todos_broadcast or bool(argumentos.get("como"))
         try:
+            # `como` pode vir com o nome (apresentação) da sessão: vale o id dela, que é quem tem caixa e presença.
+            eu = resolver_id(str(argumentos.get("como") or "").strip()) or self.como
             if nome == "quem_sou":
                 canal = str(resolver_canal_dir())
                 vigia = f"python {AQUI / 'canal.py'} vigiar --como {eu}"
+                ap = ler_apresentacao(eu) or {}
                 estruturado = {
                     "id": eu,
+                    "nome": ap.get("nome"),
+                    "descricao": ap.get("descricao"),
                     "conversa": self._conversa_explicita(argumentos.get("conversa")),
                     "projeto": self.projeto,
                     "pasta": self.pasta,
@@ -398,7 +440,19 @@ class ServidorCanalMcp:
                     "vigiar": vigia,
                 }
                 texto = "\n".join(f"{k}: {v}" for k, v in estruturado.items())
+                if not ap:
+                    texto += (
+                        "\nsem nome: apresente-se com `apresentar` (nome curto e uma linha sobre o que esta sessão faz), "
+                        "para as outras sessões saberem quem é quem"
+                    )
                 return _texto_resultado(texto, estruturado=estruturado)
+            if nome == "apresentar":
+                dados = apresentar(eu, argumentos.get("nome") or "", argumentos.get("descricao") or "")
+                return _texto_resultado(
+                    f"apresentada: {dados['nome']} ({eu}): {dados['descricao']}. "
+                    f"Outras sessões podem mandar mensagem para {dados['nome']!r} ou para {eu!r}.",
+                    estruturado=dados,
+                )
             if nome == "sessoes":
                 lista = listar_sessoes_ativas(eu)
                 linhas = [formatar_linha_sessao(s) for s in lista]

@@ -340,7 +340,14 @@ def apagar_trava_se_mesmo_token(caminho: Path, token: str) -> None:
 @contextmanager
 def trava_conversa(nome: str) -> Iterator[None]:
     """Trava por arquivo com token único. Seção crítica curta (só o append na conversa)."""
-    caminho = caminho_trava(nome)
+    with trava_arquivo(caminho_trava(nome), f"da conversa {nome!r}"):
+        yield
+
+
+@contextmanager
+def trava_arquivo(caminho: Path, rotulo: str) -> Iterator[None]:
+    """Trava por arquivo (O_EXCL) com token único; trava velha (> 30 s) é tomada. `rotulo` só entra na mensagem de erro."""
+    caminho.parent.mkdir(parents=True, exist_ok=True)
     token = _token_trava()
     inicio = time.monotonic()
     fd: int | None = None
@@ -367,7 +374,7 @@ def trava_conversa(nome: str) -> Iterator[None]:
             except OSError as erro:
                 _stderr(f"aviso: não foi possível inspecionar trava {caminho.name}: {erro}")
             if time.monotonic() - inicio > 120:
-                raise TimeoutError(f"não foi possível obter trava da conversa {nome!r}")
+                raise TimeoutError(f"não foi possível obter a trava {rotulo}")
             time.sleep(INTERVALO_TRAVA_MS)
     try:
         yield
@@ -465,6 +472,9 @@ def enviar(
             "texto": texto,
             "responde_a": responde_a,
         }
+        de_nome = _nome_da_sessao(de)
+        if de_nome:
+            registro["de_nome"] = de_nome
         caminho.parent.mkdir(parents=True, exist_ok=True)
         with caminho.open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(registro, ensure_ascii=False) + "\n")
@@ -572,7 +582,7 @@ def formatar_linha_aviso(
             total_conv += 1
             if len(conversas) < 3:
                 conversas.append(conversa)
-        de = str(msg.get("de", "?"))
+        de = rotulo_remetente(msg)
         if de not in vistos_de:
             vistos_de.add(de)
             total_de += 1
@@ -643,9 +653,33 @@ def resolver_destino_orquestrador(nome: str) -> str:
     return dono
 
 
+def _nome_da_sessao(identidade: str | None) -> str | None:
+    """Nome (apresentação) da sessão, ou None. Falha de leitura vai para o stderr e não impede a mensagem."""
+    if not identidade or identidade == "todos":
+        return None
+    try:
+        from apresentacao import nome_de
+
+        return nome_de(identidade)
+    except OSError as erro:
+        _stderr(f"canal: não li o nome de {identidade!r}: {erro}")
+        return None
+
+
+def nome_do_remetente(msg: dict[str, Any]) -> str | None:
+    """O nome gravado na mensagem (de quando foi enviada) ou, nas antigas, o nome atual do remetente."""
+    return msg.get("de_nome") or _nome_da_sessao(msg.get("de"))
+
+
+def rotulo_remetente(msg: dict[str, Any]) -> str:
+    de = str(msg.get("de", "?"))
+    nome = nome_do_remetente(msg)
+    return f"{nome} ({de})" if nome and nome != de else de
+
+
 def formatar_mensagem_legivel(nome: str, msg: dict[str, Any]) -> str:
     mid = msg.get("id", "?")
-    de = msg.get("de", "?")
+    de = rotulo_remetente(msg)
     para = msg.get("para", "?")
     tipo = msg.get("tipo", "?")
     texto = str(msg.get("texto", "")).replace("\n", " ")

@@ -96,13 +96,25 @@ def _ler_presenca(caminho: Path) -> dict[str, Any] | None:
     return dados
 
 
-def listar_sessoes_ativas(eu_id: str | None = None) -> list[dict[str, Any]]:
-    limpar_presencas_expiradas()
+def presencas_ativas() -> list[dict[str, Any]]:
+    """As entradas de presença ainda válidas, como gravadas (sem nome nem descrição)."""
     saida: list[dict[str, Any]] = []
     for arq in sorted(pasta_presenca().glob("*.json")):
         dados = _ler_presenca(arq)
-        if dados is None:
-            continue
+        if dados is not None:
+            saida.append(dados)
+    return saida
+
+
+def listar_sessoes_ativas(eu_id: str | None = None) -> list[dict[str, Any]]:
+    from apresentacao import todas_apresentacoes
+
+    limpar_presencas_expiradas()
+    apresentacoes = todas_apresentacoes()
+    saida: list[dict[str, Any]] = []
+    for dados in presencas_ativas():
+        ap = apresentacoes.get(str(dados.get("id"))) or {}
+        dados = {**dados, "nome": ap.get("nome"), "descricao": ap.get("descricao")}
         visto = _parse_iso(dados.get("visto_em")) or time.time()
         desde = _parse_iso(dados.get("desde"))
         ha = int(time.time() - visto)
@@ -119,8 +131,10 @@ def listar_sessoes_ativas(eu_id: str | None = None) -> list[dict[str, Any]]:
 def formatar_linha_sessao(d: dict[str, Any]) -> str:
     marca = d.get("marca") or ""
     ha = d.get("visto_ha_segundos", 0)
+    nome = d.get("nome") or "(sem nome)"
+    descricao = d.get("descricao") or "-"
     return (
-        f"{d.get('id')}\t{d.get('projeto')}\t{d.get('pasta')}\t"
+        f"{d.get('id')}\t{nome}\t{descricao}\t{d.get('projeto')}\t{d.get('pasta')}\t"
         f"{d.get('ambiente')}\tvisto há {ha}s\t{marca}".strip()
     )
 

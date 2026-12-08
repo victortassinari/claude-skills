@@ -46,7 +46,21 @@ def _eu(como: str | None) -> str:
 
 
 def cmd_quem_sou(args: argparse.Namespace) -> None:
-    print(_eu(None))
+    from apresentacao import ler_apresentacao
+
+    eu = _eu(None)
+    ap = ler_apresentacao(eu)
+    if ap:
+        print(f"{eu}	{ap.get('nome')}	{ap.get('descricao')}")
+    else:
+        print(eu)
+
+
+def cmd_apresentar(args: argparse.Namespace) -> None:
+    from apresentacao import apresentar
+
+    dados = apresentar(_eu(args.como), args.nome, args.descricao)
+    print(f"{dados['id']}	{dados['nome']}	{dados['descricao']}")
 
 
 def cmd_eu(args: argparse.Namespace) -> None:
@@ -63,9 +77,12 @@ def cmd_abrir(args: argparse.Namespace) -> None:
 
 
 def cmd_enviar(args: argparse.Namespace) -> None:
-    de = _eu(args.de)
+    from apresentacao import resolver_id
+
+    de = resolver_id(_eu(args.de)) or _eu(None)
     if not args.para:
         _erro("informe --para")
+    args.para = resolver_id(args.para)  # aceita o nome (apresentação) da outra sessão
     if args.texto is None:
         _erro("informe o TEXTO da mensagem")
     conversa = args.conversa or abrir_dm_se_necessario(de, args.para, de)
@@ -141,17 +158,27 @@ def cmd_conversas(args: argparse.Namespace) -> None:
 
 
 def cmd_limpar(args: argparse.Namespace) -> None:
+    from apresentacao import limpar_apresentacoes_antigas
+
     movidas = limpar_conversas_inativas(int(args.dias))
     for nome in movidas:
         print(f"arquivada: {nome}")
+    for ident in limpar_apresentacoes_antigas(int(args.dias)):
+        print(f"apresentação apagada: {ident}")
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Canal de mensagens delegar-cli")
     sub = p.add_subparsers(dest="comando", required=True)
 
-    pq = sub.add_parser("quem_sou", help="mostra o id desta sessão no canal (o mesmo do MCP e dos hooks)")
+    pq = sub.add_parser("quem_sou", help="mostra o id desta sessão no canal (o mesmo do MCP e dos hooks), com nome e descrição")
     pq.set_defaults(func=cmd_quem_sou)
+
+    pap = sub.add_parser("apresentar", help="dá nome (único entre as ativas) e descrição a esta sessão")
+    pap.add_argument("--nome", required=True)
+    pap.add_argument("--descricao", required=True)
+    pap.add_argument("--como", help="padrão: o id desta sessão")
+    pap.set_defaults(func=cmd_apresentar)
 
     pe = sub.add_parser("eu", help="gera id do orquestrador")
     pe.add_argument("--projeto", required=True)
@@ -167,7 +194,7 @@ def main(argv: list[str] | None = None) -> None:
     pv = sub.add_parser("enviar", help="envia mensagem")
     pv.add_argument("--conversa", help="padrão: a conversa direta com o destino")
     pv.add_argument("--de", help="padrão: o id desta sessão")
-    pv.add_argument("--para", required=True)
+    pv.add_argument("--para", required=True, help="id ou nome do destino")
     pv.add_argument("--tipo", default="aviso")
     pv.add_argument("--responde-a", type=int, default=None)
     pv.add_argument("texto")
