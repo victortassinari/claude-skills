@@ -71,6 +71,13 @@ class TestEnvioLeitura(unittest.TestCase):
         novas2 = filtrar_novas(nome, "agente-x")
         self.assertEqual(novas2, [])
 
+    def test_abertura_nao_conta_como_mensagem_nova(self) -> None:
+        nome = abrir_conversa("agente-y", "proj", "abertura")
+        enviar(nome, "agente-y", "sessao-z", "oi", tipo="aviso")
+        pend = nucleo.pendencias_para_avisar("sessao-z", todas_broadcast=True)
+        self.assertEqual([m["texto"] for _, m in pend], ["oi"])
+        self.assertIn("1 mensagem(ns)", nucleo.formatar_linha_aviso("sessao-z", pend))
+
 
 class TestAguardar(unittest.TestCase):
     def setUp(self) -> None:
