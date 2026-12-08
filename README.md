@@ -9,6 +9,7 @@ Skills para o Claude Code (e outros agentes compatíveis com o formato de skills
 | manual-de-marca | Identidade visual completa, PDF, peças, Word e ZIP |
 | motion-de-logo | Animações do logo feitas por vários modelos |
 | video-demo-narrado | Vídeo narrado de demonstração de app |
+| delegar-cli | Delega código, revisão, ideias e pesquisa ao agy (Gemini) e ao opencode (DeepSeek), gastando poucos tokens do Claude |
 
 ## real-browser
 
@@ -49,6 +50,17 @@ Requisitos principais: Python 3 com `numpy scipy pillow matplotlib fonttools ski
 ## video-demo-narrado
 
 Vídeo de demonstração narrado de um app web, como código: tela gravada por roteiro (Playwright, desktop e celular), voz por IA (ElevenLabs), legendas e trilha, montado no Remotion. Inclui versões verticais para redes e soluções para render travado, celular borrado e narração fora de sincronia. Precisa de Node.js e de uma chave da ElevenLabs.
+
+## delegar-cli
+
+O Claude passa trabalho a agentes de outros CLIs, que rodam sem tela em segundo plano: **agy** (Antigravity, Gemini e outros) e **opencode** (DeepSeek pelo OpenCode Go e outros). Serve para implementar código, revisar um diff, gerar ideias com modelos diferentes, pesquisar e escrever documentação e testes.
+
+- **Economia de tokens:** o agente lê e tenta por conta dele. O Claude escreve a tarefa num arquivo, acompanha por um resumo de poucas linhas (`scripts/resumo.py`, que entende o log dos dois CLIs) e confere só o resultado.
+- **Controle:** `scripts/delegar.py` monta o comando certo de cada CLI, grava o log em JSON e retoma a mesma sessão para corrigir o rumo (`--continuar`).
+- **Modelos de tarefa** por tipo (código, revisão, ideias, pesquisa, texto, testes) em `references/modelos-de-tarefa.md`, com escopo, proibições e formato de resposta.
+- **Conferência obrigatória:** diff contra um commit de partida, alvo intocado nas revisões, cada achado checado no código.
+
+Requisitos: Python 3 e pelo menos um dos CLIs instalado e logado (`agy`, `opencode`).
 
 ## Instalar qualquer uma
 
