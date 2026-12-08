@@ -70,7 +70,8 @@ def instrucao_canal(a):
         return ""
     c = a.canal
     return (f" Canal de mensagens: você é `{c['como']}` na conversa `{c['conversa']}` com quem delegou (`{c['orquestrador']}`). "
-            "Se as ferramentas do MCP `canal` estiverem disponíveis, chame `quem_sou` ao começar, mande `andamento` a cada etapa, "
+            "Se as ferramentas do MCP `canal` estiverem disponíveis, passe SEMPRE "
+            f"`como: \"{c['como']}\"` e `conversa: \"{c['conversa']}\"` em toda chamada a elas; mande `andamento` a cada etapa, "
             "chame `ler` entre etapas (pode haver correção) e use `perguntar` numa dúvida de escopo ou decisão em vez de chutar.")
 
 

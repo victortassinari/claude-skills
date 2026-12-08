@@ -296,6 +296,13 @@ class TestMcpSubprocesso(unittest.TestCase):
             nomes = {t["name"] for t in r2["result"]["tools"]}
             self.assertIn("enviar", nomes)
             self.assertIsInstance(r2["result"]["ttlMs"], int)
+            for f in r2["result"]["tools"]:
+                self.assertIn("como", f["inputSchema"]["properties"], f["name"])
+                self.assertIn("conversa", f["inputSchema"]["properties"], f["name"])
+            rq = self._rpc(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                                  "params": {"name": "quem_sou", "arguments": {"como": "opencode-x", "conversa": "c-1"}}})
+            self.assertEqual(rq["result"]["structuredContent"]["id"], "opencode-x")
+            self.assertEqual(rq["result"]["structuredContent"]["conversa"], "c-1")
             self.assertIn(r2["result"]["cacheScope"], ("public", "private"))
             r3 = self._rpc(
                 proc,
