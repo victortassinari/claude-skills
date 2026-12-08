@@ -4,7 +4,7 @@
 Uso:
   python delegar.py --cli grok     --modelo composer-2.5              --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py --cli agy      --modelo gemini-4-neon-medium      --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
-  python delegar.py --cli opencode --modelo opencode-go/deepseek-v4-pro --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
+  python delegar.py --cli opencode --modelo opencode-go/deepseek-v4.1-flash --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py ... --continuar <id-da-sessão> --mensagem "ajuste: ..."    retoma a mesma sessão com uma correção
   python delegar.py ... --imprimir                                            só mostra o comando, sem rodar
 
@@ -56,7 +56,7 @@ def montar(a):
         if a.continuar:
             cmd += ["--conversation", a.continuar]
     else:
-        cmd = [exe, "run", "-m", a.modelo, "--format", "json", "--auto"]  # sem --dir: o opencode usa a pasta do processo (cwd)
+        cmd = [exe, "run", "-m", a.modelo or "opencode-go/deepseek-v4.1-flash", "--format", "json", "--auto"]  # sem --dir: o opencode usa a pasta do processo (cwd)
         if a.titulo:
             cmd += ["--title", a.titulo]
         if a.continuar:
@@ -82,7 +82,7 @@ def encerrar(proc):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cli", choices=["grok", "agy", "opencode"], required=True)
-    p.add_argument("--modelo", help="grok: id de `grok models` (padrão composer-2.5); agy: id de `agy models`; opencode: provedor/modelo de `opencode models`")
+    p.add_argument("--modelo", help="grok: id de `grok models` (padrão composer-2.5); opencode: provedor/modelo de `opencode models` (padrão opencode-go/deepseek-v4.1-flash); agy: id de `agy models` (obrigatório)")
     p.add_argument("--dir", required=True, help="pasta de trabalho do agente")
     p.add_argument("--tarefa", help="arquivo .md com a tarefa (obrigatório, exceto com --continuar)")
     p.add_argument("--log", required=True, help="arquivo .jsonl de saída")
@@ -97,8 +97,8 @@ def main():
     p.add_argument("--limite", type=float, default=60, help="minutos no total até encerrar o agente (padrão 60)")
     a = p.parse_args()
 
-    if not a.modelo and a.cli != "grok":
-        sys.exit("--modelo é obrigatório para agy e opencode")
+    if not a.modelo and a.cli == "agy":
+        sys.exit("--modelo é obrigatório para o agy (veja `agy models`)")
     cmd = montar(a)
     if a.imprimir:
         print(subprocess.list2cmdline(cmd))

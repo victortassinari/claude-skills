@@ -1,6 +1,6 @@
 ---
 name: delegar-cli
-description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5 como padrão, agy/Antigravity com Gemini, opencode com DeepSeek e outros) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
+description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5 e opencode com DeepSeek V4.1 Flash como padrões, agy/Antigravity com Gemini e outros) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
 ---
 
 # Delegar a outros CLIs (grok, agy, opencode)
@@ -20,8 +20,15 @@ Modelos de arquivo de tarefa por tipo de trabalho: `references/modelos-de-tarefa
 
 ## 1. Antes: conferir o que existe
 
-**Padrão: grok com `composer-2.5`** (preferência do usuário). Os outros entram quando a tarefa pede outra família de modelo
-(segunda opinião, ideias diversas) ou quando a cota do padrão acabar.
+**Padrões (preferência do usuário), inclusive para escrever código:**
+
+- **grok com `composer-2.5`**;
+- **opencode com `opencode-go/deepseek-v4.1-flash`** (rápido e barato; o `deepseek-v4-pro` fica para revisão ou raciocínio
+  mais pesado).
+
+Divida o trabalho entre os dois (cada um com a sua cota). O agy (Gemini) entra quando a tarefa pede outra família de modelo
+(segunda opinião, ideias diversas) ou quando as cotas dos padrões apertarem. Modelo leve escrevendo código pede **tarefa bem
+cortada**: arquivos e padrão a copiar nomeados, critério de pronto verificável e o diff conferido por você.
 
 ```bash
 grok models         # ids (composer-2.5, grok-4.7, grok-4.6, grok-4.5); `grok usage` mostra a cota do plano
@@ -73,6 +80,9 @@ python <skill>/scripts/delegar.py --cli grok --modo escrita   --dir "<pasta>" --
 
 python <skill>/scripts/delegar.py --cli agy --modelo gemini-4-neon-medium --modo escrita \
   --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/agy-<nome>.jsonl"
+
+python <skill>/scripts/delegar.py --cli opencode --modo escrita        # --modelo padrão: opencode-go/deepseek-v4.1-flash
+  --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/oc-<nome>.jsonl"
 
 python <skill>/scripts/delegar.py --cli opencode --modelo opencode-go/deepseek-v4-pro --modo leitura \
   --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/oc-<nome>.jsonl" --titulo "<nome>"
