@@ -1,9 +1,9 @@
 ---
 name: delegar-cli
-description: "Delega trabalho a agentes de outros CLIs (agy/Antigravity com Gemini, opencode com DeepSeek e outros) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
+description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5 como padrão, agy/Antigravity com Gemini, opencode com DeepSeek e outros) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
 ---
 
-# Delegar a outros CLIs (agy, opencode)
+# Delegar a outros CLIs (grok, agy, opencode)
 
 O Claude orquestra; o agente de fora executa. A economia vem de **não ler o que o agente leu**: o Claude escreve a tarefa,
 acompanha por um resumo de poucas linhas e confere só o resultado (diff ou arquivo pedido). Tudo o que o agente lê e tenta
@@ -12,14 +12,19 @@ sai da cota dele, não da do Claude.
 Scripts em `scripts/` (Python 3, sem dependências):
 
 - `delegar.py`: monta e roda o comando certo para cada CLI, grava o log e imprime o resumo no fim.
-- `resumo.py`: lê o log (agy ou opencode, detecta sozinho) e mostra estado, sessão, passos (ferramenta + alvo), tokens e
+- `resumo.py`: lê o log (grok, agy ou opencode, detecta sozinho) e mostra estado, sessão, passos (ferramenta + alvo), tokens e
   resposta final. `--curto` para o mínimo, `--vivo` para o último passo de um log ainda sendo escrito.
 
 Modelos de arquivo de tarefa por tipo de trabalho: `references/modelos-de-tarefa.md`.
 
 ## 1. Antes: conferir o que existe
 
+**Padrão: grok com `composer-2.5`** (preferência do usuário). Os outros entram quando a tarefa pede outra família de modelo
+(segunda opinião, ideias diversas) ou quando a cota do padrão acabar.
+
 ```bash
+grok models         # ids (composer-2.5, grok-4.7, grok-4.6, grok-4.5); `grok usage` mostra a cota do plano
+grok usage <sessão> # tokens e modelo que de fato rodou numa sessão (primaryModelId)
 agy models          # ids (ex.: gemini-4-neon-low|medium|high|xhigh, gemini-4-carbon-*, claude-sonnet-5-5-*)
 agy usage           # cota restante (semanal e de 5 horas)
 opencode models     # provedor/modelo (ex.: opencode-go/deepseek-v4.1-flash, opencode-go/deepseek-v4-pro)
@@ -56,6 +61,8 @@ Regras que valem sempre:
 Escreva a tarefa (`references/modelos-de-tarefa.md`), depois rode em segundo plano (no Claude Code: `run_in_background`):
 
 ```bash
+python <skill>/scripts/delegar.py --cli grok --modo escrita   --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/grok-<nome>.jsonl"     # --modelo padrão: composer-2.5
+
 python <skill>/scripts/delegar.py --cli agy --modelo gemini-4-neon-medium --modo escrita \
   --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/agy-<nome>.jsonl"
 
@@ -68,6 +75,9 @@ sha atual) para ter contra o que comparar.
 
 Por baixo, os comandos são:
 
+- grok: `grok -p "<msg>" -m composer-2.5 --output-format stream-json --always-approve --cwd <pasta> --no-memory
+  [--add-dir <pasta da tarefa>] [--reasoning-effort <nível>]`; retomar com `--resume <session_id>`. Tem também
+  `--permission-mode plan` (só planejar), `--sandbox <perfil>`, `--deny <regra>` e `--max-turns <N>` para conter o agente.
 - agy: `agy -p "<msg>" --model <id> --output-format stream-json --dangerously-skip-permissions [--sandbox] [--add-dir <pasta da tarefa>]`.
   No modo `-p` ele não consegue pedir permissão: sem `--dangerously-skip-permissions` termina sem fazer nada. Por isso o
   limite fica no texto da tarefa (e `--sandbox` restringe o terminal quando a tarefa não precisa de comandos).
@@ -90,7 +100,7 @@ python <skill>/scripts/delegar.py --cli agy --modelo <id> --dir <pasta> --log <m
   --continuar <conversation_id> --mensagem "O item 2 ficou fora do padrão de X; refaça seguindo Y."
 ```
 
-(opencode: o mesmo, com `--cli opencode` e o `sessionID` que começa com `ses_`.) O log novo é acrescentado ao mesmo arquivo.
+(grok: o `session_id` do resumo, que vira `--resume`; opencode: o `sessionID` que começa com `ses_`.) O log novo é acrescentado ao mesmo arquivo.
 
 ## 6. Conferir antes de aceitar (obrigatório)
 
@@ -104,6 +114,8 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
 
 ## 7. Problemas comuns
 
+- **grok escreve "model: grok-4.7-high" no fim da resposta** mesmo rodando o Composer: é texto do modelo, não o modelo
+  real. Quem diz o modelo que rodou é o `init` do log (o resumo mostra) e `grok usage <sessão>` (`primaryModelId`).
 - **agy termina sem fazer nada**: faltou `--dangerously-skip-permissions` no modo `-p`.
 - **opencode parado, sem saída**: o erro real fica no log do próprio opencode
   (`~/.local/share/opencode/log/<data>.log`, procure `service=llm` com `ERROR`, `statusCode` e `message`). Créditos
