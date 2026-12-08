@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Dispara uma tarefa num agente de outro CLI (grok, agy ou opencode), sem tela, gravando o log em JSON.
+"""Dispara uma tarefa num agente de outro CLI (grok, agy, opencode, qwen ou claude-qwen), sem tela, gravando o log em JSON.
 
 Uso:
   python delegar.py --cli grok     --modelo composer-2.5              --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py --cli agy      --modelo gemini-4-neon-medium      --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py --cli opencode --modelo opencode-go/deepseek-v4.1-flash --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
+  python delegar.py --cli qwen        --modelo qwen3.8-flash            --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
+  python delegar.py --cli claude-qwen --modelo qwen3.8-flash            --dir <pasta> --tarefa <tarefa.md> --log <log.jsonl>
   python delegar.py ... --continuar <id-da-sessão> --mensagem "ajuste: ..."    retoma a mesma sessão com uma correção
   python delegar.py ... --imprimir                                            só mostra o comando, sem rodar
 
@@ -23,6 +25,17 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+
+# Alibaba Cloud Model Studio, plano "Token Plan" (qwen e claude-qwen). O modelo padrão fica SÓ aqui: troque para
+# "qwen4-flash" quando ele sair.
+QWEN_PADRAO = "qwen3.8-flash"
+# claude-qwen: o Claude Code apontado para o endpoint compatível com a API da Anthropic (igual à função `claude-qwen` do
+# $PROFILE). A chave vem da variável QWEN_TOKEN_PLAN_KEY ou do arquivo abaixo; nunca vai para a linha de comando nem
+# para o log.
+QWEN_ANTHROPIC_URL = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic"
+QWEN_CHAVE_ARQUIVO = Path.home() / ".claude" / "qwen-token-plan.key"
+# Servidores MCP de projeto que o claude-qwen também recebe fora da pasta do projeto (o login OAuth é o mesmo do Claude Code).
+CLAUDE_QWEN_MCP = {"acervo-sparta": {"type": "http", "url": "https://acervodigital.ai/mcp/sparta"}}
 sys.path.insert(0, str(AQUI.parent / "canal"))
 
 ABERTURA = {
@@ -109,6 +122,24 @@ def montar(a):
             cmd += ["--add-dir", str(tarefa.parent)]
         if a.continuar:
             cmd += ["--conversation", a.continuar]
+    elif a.cli == "qwen":
+        # O prompt vai como posicional (o -p ficou obsoleto no Qwen Code 0.29) e LOGO depois do executável: opções de lista,
+        # como --include-directories, engolem o que vem depois delas. --yolo: sem tela não há quem aprove.
+        cmd = [exe, msg, "-m", a.modelo or QWEN_PADRAO, "-o", "stream-json", "--yolo"]
+        if a.continuar:
+            cmd += ["--resume", a.continuar]
+        if tarefa and tarefa.parent != Path(a.dir).resolve():
+            cmd += ["--include-directories", str(tarefa.parent)]
+    elif a.cli == "claude-qwen":
+        exe = shutil.which("claude") or "claude"
+        cmd = [exe, "-p", msg, "--model", a.modelo or QWEN_PADRAO, "--output-format", "stream-json", "--verbose",
+               "--dangerously-skip-permissions", "--mcp-config", json.dumps({"mcpServers": CLAUDE_QWEN_MCP})]
+        if a.esforco:
+            cmd += ["--effort", a.esforco]
+        if tarefa and tarefa.parent != Path(a.dir).resolve():
+            cmd += ["--add-dir", str(tarefa.parent)]
+        if a.continuar:
+            cmd += ["--resume", a.continuar]
     else:
         cmd = [exe, "run", "-m", a.modelo or "opencode-go/deepseek-v4.1-flash", "--format", "json", "--auto"]  # sem --dir: o opencode usa a pasta do processo (cwd)
         if a.titulo:
@@ -134,7 +165,39 @@ def encerrar(proc):
 
 
 HISTORICO = Path.home() / ".delegar-cli" / "historico.jsonl"
-PADRAO = {"grok": "composer-2.5", "opencode": "opencode-go/deepseek-v4.1-flash"}
+PADRAO = {"grok": "composer-2.5", "opencode": "opencode-go/deepseek-v4.1-flash", "qwen": QWEN_PADRAO, "claude-qwen": QWEN_PADRAO}
+
+
+def chave_qwen():
+    """A chave do Token Plan, sem nunca imprimi-la."""
+    chave = os.environ.get("QWEN_TOKEN_PLAN_KEY", "").strip()
+    if not chave and QWEN_CHAVE_ARQUIVO.is_file():
+        chave = QWEN_CHAVE_ARQUIVO.read_text(encoding="utf-8").strip()
+    if not chave:
+        sys.exit(f"claude-qwen: defina QWEN_TOKEN_PLAN_KEY ou grave a chave em {QWEN_CHAVE_ARQUIVO} (a mesma da função claude-qwen do $PROFILE)")
+    return chave
+
+
+def ambiente_do_cli(a, env):
+    """Variáveis próprias de cada CLI (além das do canal)."""
+    if a.cli == "qwen":
+        env["QWEN_CODE_SUPPRESS_YOLO_WARNING"] = "1"
+    elif a.cli == "claude-qwen":
+        modelo = a.modelo or QWEN_PADRAO
+        # O filho é outro Claude Code, com sessão própria: não herda a identidade nem a autenticação desta sessão.
+        for var in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "ANTHROPIC_API_KEY"):
+            env.pop(var, None)
+        env.update({
+            "ANTHROPIC_BASE_URL": QWEN_ANTHROPIC_URL,
+            "ANTHROPIC_AUTH_TOKEN": chave_qwen(),
+            "ANTHROPIC_MODEL": modelo,
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "qwen3.6-flash",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": modelo,
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "qwen4-max",
+            "CLAUDE_CODE_SUBAGENT_MODEL": modelo,
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "131072",
+        })
+    return env
 
 
 def registrar(a, rc, motivo, segundos, log):
@@ -180,16 +243,16 @@ def rodar(a, cmd, log, modo_abertura, tamanho_antes, inicio, env):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--cli", choices=["grok", "agy", "opencode"], required=True)
-    p.add_argument("--modelo", help="grok: id de `grok models` (padrão composer-2.5); opencode: provedor/modelo de `opencode models` (padrão opencode-go/deepseek-v4.1-flash); agy: id de `agy models` (obrigatório)")
+    p.add_argument("--cli", choices=["grok", "agy", "opencode", "qwen", "claude-qwen"], required=True)
+    p.add_argument("--modelo", help="grok: id de `grok models` (padrão composer-2.5); opencode: provedor/modelo de `opencode models` (padrão opencode-go/deepseek-v4.1-flash); agy: id de `agy models` (obrigatório); qwen e claude-qwen: modelo do Token Plan (padrão " + QWEN_PADRAO + ")")
     p.add_argument("--dir", required=True, help="pasta de trabalho do agente")
     p.add_argument("--tarefa", help="arquivo .md com a tarefa (obrigatório, exceto com --continuar)")
     p.add_argument("--log", required=True, help="arquivo .jsonl de saída")
     p.add_argument("--modo", choices=["leitura", "escrita"], default="leitura")
     p.add_argument("--sandbox", action="store_true", help="agy: restringe o terminal (bom quando a tarefa não precisa de comandos)")
-    p.add_argument("--esforco", choices=["low", "medium", "high", "xhigh", "max"], help="agy: --effort; grok: --reasoning-effort")
+    p.add_argument("--esforco", choices=["low", "medium", "high", "xhigh", "max"], help="agy e claude-qwen: --effort; grok: --reasoning-effort")
     p.add_argument("--titulo", help="opencode: título da sessão")
-    p.add_argument("--continuar", help="id da sessão para retomar (agy: conversation_id; opencode: sessionID)")
+    p.add_argument("--continuar", help="id da sessão para retomar (agy: conversation_id; opencode: sessionID; grok, qwen e claude-qwen: session_id)")
     p.add_argument("--mensagem", help="mensagem de correção ao retomar")
     p.add_argument("--imprimir", action="store_true")
     p.add_argument("--sem-canal", action="store_true", help="não abre conversa no canal nem passa CANAL_COMO/CANAL_CONVERSA")
@@ -210,7 +273,7 @@ def main():
     log.parent.mkdir(parents=True, exist_ok=True)
     modo_abertura = "a" if a.continuar else "w"
     tamanho_antes = log.stat().st_size if (a.continuar and log.exists()) else 0
-    env = os.environ.copy()
+    env = ambiente_do_cli(a, os.environ.copy())
     registro = None
     if a.canal:
         env["CANAL_COMO"] = a.canal["como"]

@@ -28,7 +28,7 @@ def mediana(valores):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--dias", type=float, help="considerar só os últimos N dias")
-    p.add_argument("--cli", choices=["grok", "agy", "opencode"])
+    p.add_argument("--cli", choices=["grok", "agy", "opencode", "qwen", "claude-qwen"])
     a = p.parse_args()
     if not HISTORICO.exists():
         print(f"Sem histórico ainda ({HISTORICO}). Ele nasce na primeira delegação feita pelo delegar.py.")

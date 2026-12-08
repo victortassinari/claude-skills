@@ -1,9 +1,9 @@
 ---
 name: delegar-cli
-description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5, opencode com DeepSeek V4.1 Flash e agy/Antigravity com Gemini, os três como padrões, inclusive para código) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
+description: "Delega trabalho a agentes de outros CLIs (grok com Composer 2.5, opencode com DeepSeek V4.1 Flash e agy/Antigravity com Gemini, os três como padrões, inclusive para código, e também qwen/Qwen Code e claude-qwen, o Claude Code no Token Plan da Alibaba, com Qwen 3.8 Flash) rodando sem tela em segundo plano, e os controla e observa pelo log JSON, gastando poucos tokens do Claude: o agente lê e tenta por conta dele, o Claude lê só um resumo e confere o resultado. Serve para tudo: implementar código, revisar diff, gerar ideias e alternativas, pesquisar e ler, escrever documentação e testes. Use sempre que o usuário pedir para 'delegar ao grok', 'usar o composer', 'delegar ao agy', 'mandar pro Gemini', 'usar o opencode', 'usar o DeepSeek', 'usar o qwen', 'delegar ao Qwen', 'usar o claude-qwen', 'Token Plan', 'economizar tokens do Claude', 'segunda opinião de outro modelo', 'revisão por outro modelo', 'várias ideias de modelos diferentes', ou quando houver trabalho delimitado e verificável que outro modelo possa fazer em paralelo."
 ---
 
-# Delegar a outros CLIs (grok, agy, opencode)
+# Delegar a outros CLIs (grok, agy, opencode, qwen, claude-qwen)
 
 O Claude orquestra; o agente de fora executa. A economia vem de **não ler o que o agente leu**: o Claude escreve a tarefa,
 acompanha por um resumo de poucas linhas e confere só o resultado (diff ou arquivo pedido). Tudo o que o agente lê e tenta
@@ -12,10 +12,12 @@ sai da cota dele, não da do Claude.
 Scripts em `scripts/` (Python 3, sem dependências):
 
 - `delegar.py`: monta e roda o comando certo para cada CLI, grava o log e imprime o resumo no fim.
-- `cotas.py`: quanto resta dos planos (grok, agy, opencode) em poucas linhas. Rode ao delegar e ao fim de cada rodada.
+- `cotas.py`: quanto resta dos planos (grok, agy, opencode, qwen) em poucas linhas. Rode ao delegar e ao fim de cada rodada.
+- `atualizar.py`: confere se há versão nova dos CLIs (grok, agy, opencode, qwen, claude) e, com `--instalar`, atualiza.
+  Rode no começo de uma leva de delegações (seção 1b).
 - `placar.py`: o placar dos modelos tirado do histórico (`~/.delegar-cli/historico.jsonl`, uma linha por delegação,
   gravada pelo `delegar.py`): rodadas, taxa de acerto, quedas e as medianas de tempo e de tokens por segundo.
-- `resumo.py`: lê o log (grok, agy ou opencode, detecta sozinho) e mostra estado, sessão, passos (ferramenta + alvo), tokens e
+- `resumo.py`: lê o log (grok, agy, opencode, qwen ou claude-qwen, detecta sozinho) e mostra estado, sessão, passos (ferramenta + alvo), tokens e
   resposta final. `--curto` para o mínimo, `--vivo` para o último passo de um log ainda sendo escrito.
 
 Modelos de arquivo de tarefa por tipo de trabalho: `references/modelos-de-tarefa.md`.
@@ -29,7 +31,10 @@ Modelos de arquivo de tarefa por tipo de trabalho: `references/modelos-de-tarefa
   mais pesado);
 - **agy com `gemini-4-neon-medium`** (o `-low` basta para tarefa mecânica; o `-high` raramente é preciso).
 
-Distribua o trabalho entre os três, cada um com a sua cota, e use a diferença de famílias a seu favor: quem escreveu o
+Mais dois, no **Token Plan da Alibaba** (plano pago, seção "Qwen" abaixo): **qwen** (Qwen Code) e **claude-qwen** (o
+próprio Claude Code apontado para o Model Studio), os dois com **`qwen3.8-flash`** como padrão.
+
+Distribua o trabalho entre eles, cada um com a sua cota, e use a diferença de famílias a seu favor: quem escreveu o
 código não revisa o próprio código; um dos outros dois revisa. Modelo leve escrevendo código pede **tarefa bem
 cortada**: arquivos e padrão a copiar nomeados, critério de pronto verificável e o diff conferido por você.
 
@@ -71,12 +76,60 @@ semana (reinicia segunda, 00:00 UTC). Modelo de franquia maior aguenta mais uso.
 - **Privacidade no Go**: por padrão o plano bloqueia endpoints que treinam com os dados. Grok 4.7, GPT Luna e
   Claude Haiku retêm 30 dias; Gemini 4 Argon até 55. MiMo, Kimi, GLM, Qwen e MiniMax: retenção 0.
 
+### Qwen: Qwen Code e claude-qwen (Token Plan da Alibaba Cloud Model Studio)
+
+Plano **Token Plan Essential**: 45.000 Credits por mês (o ciclo atual renova em 09/01/2027), cobrados por modelo; os
+`max` gastam bem mais Credits que os `flash`. Os dois CLIs usam a mesma cota.
+
+- **`--cli qwen`**: o Qwen Code (`qwen`), já autenticado no Token Plan pelo `~/.qwen/settings.json`. Roda `qwen "<msg>" -m
+  <modelo> -o stream-json --yolo`; o log tem o mesmo formato do Claude Code.
+- **`--cli claude-qwen`**: o Claude Code com `ANTHROPIC_BASE_URL` no endpoint Anthropic do Token Plan, igual à função
+  `claude-qwen` do `$PROFILE` do PowerShell. A chave vem de `QWEN_TOKEN_PLAN_KEY` ou de `~/.claude/qwen-token-plan.key`
+  (a mesma que o `$PROFILE` lê); o script nunca a imprime nem a põe na linha de comando. Usa a mesma pasta de
+  configuração do Claude Code (`~/.claude`): herda os MCPs de usuário (canal, `victor-acervo-pessoal`) e os hooks do
+  canal; o `acervo-sparta`, que é de projeto, entra pelo `--mcp-config`. Bom quando a tarefa pede as ferramentas e os
+  hábitos do Claude Code (skills, subagentes) com um modelo mais barato.
+- **Teste de 08/12/2026** (listar a pasta, `get_acervo_guide` e responder pelo canal): qwen em 11 passos e cerca de 30 s
+  de API, claude-qwen em 12 passos e 47 s, os dois com o id certo no canal (`qwen-<rótulo>`, `claude-qwen-<rótulo>`).
+  Gastam bastante entrada por rodada (cerca de 570 mil tokens, quase tudo instrução de sistema e ferramentas): para
+  tarefa minúscula, o grok ou o opencode saem mais baratos.
+- **Trocar o padrão:** só a constante `QWEN_PADRAO` no topo do `delegar.py` (passar para `qwen4-flash` quando sair).
+
+| Modelo (`--modelo`) | Para quê |
+|---|---|
+| `qwen3.8-flash` | **padrão**: código e tarefa do dia a dia, rápido e barato |
+| `qwen4-flash` | sucessor do padrão quando sair (trocar `QWEN_PADRAO`) |
+| `qwen3.6-flash` | tarefa mecânica em volume (renomear, portar, texto curto); o mais barato |
+| `deepseek-v4.1-flash` | alternativa flash de outra família, para segunda opinião barata |
+| `qwen3.7-plus` | meio-termo: texto longo e código médio, com imagem |
+| `qwen4-max`, `qwen3.8-max`, `qwen3.7-max` | raciocínio pesado: arquitetura, revisão difícil, bug que ninguém achou. Gastam a cota rápido |
+| `deepseek-v4-pro`, `glm-5.4`, `glm-5.3` | revisão por outra família quando o código foi escrito por Qwen |
+| `auto` | o Model Studio escolhe; evite em delegação (o modelo que rodou muda e o placar fica sem sentido) |
+
+**Privacidade (conferido em 08/12/2026):** plano pago, e a política de retenção do Model Studio diz que, sem
+consentimento separado, os dados do cliente não treinam os modelos; as chamadas ficam guardadas por até 30 dias
+(conteúdo barrado pelo filtro de segurança, até 2 anos), e a retenção zero só existe para empresa, a pedido. A edição
+pessoal do Token Plan remete ao contrato de serviço; a edição de equipe diz que a conversa não treina modelo. **Pode
+receber código de cliente** pela regra do usuário (pago e sem treino), com a mesma ressalva dos modelos de 30 dias do
+Go: segredo nunca vai na tarefa. Fontes: [retenção de dados](https://www.alibabacloud.com/help/en/model-studio/data-retention-policy),
+[permissões do Token Plan](https://www.alibabacloud.com/help/en/model-studio/token-plan-permissions-and-usage).
+
+### 1b. Atualizar os CLIs
+
+`python <skill>/scripts/atualizar.py` mostra a versão instalada e a mais nova de cada CLI (grok pelo `grok update
+--check`, qwen e claude pelo npm; agy e opencode não têm consulta, o próprio comando de atualizar confere). Com
+`--instalar [cli ...]` roda o comando oficial de cada um (`grok update`, `agy update`, `opencode upgrade`, `qwen update`,
+`claude update`). Ele recusa instalar com delegação em andamento (troca o executável no meio do trabalho do agente),
+a menos que venha `--forcar`. Rode no começo de uma leva de delegações; versão nova com problema vira item em
+"Problemas comuns".
+
 ### Cotas: acompanhar sempre
 
 `python <skill>/scripts/cotas.py` antes de uma leva de delegações e ao fim de cada rodada, e diga ao usuário quanto resta.
 Atenção ao sentido de cada número: o grok mostra o percentual **já usado** na semana; o agy mostra o **restante** (semanal e
 de 5 horas, por família de modelo); o opencode mostra o uso do dia, e o limite do plano OpenCode Go só aparece no painel do
-site. Perto do fim de uma cota, passe as tarefas ao CLI que ainda tem folga.
+site. O qwen não tem comando de saldo: o script soma o uso medido no ciclo (Qwen Code e delegações do claude-qwen) e dá o
+link do console, onde fica o saldo de Credits. Perto do fim de uma cota, passe as tarefas ao CLI que ainda tem folga.
 
 ## 2. Qual tipo de tarefa, e como cada uma muda
 
@@ -113,6 +166,12 @@ python <skill>/scripts/delegar.py --cli opencode --modo escrita        # --model
 
 python <skill>/scripts/delegar.py --cli opencode --modelo opencode-go/deepseek-v4-pro --modo leitura \
   --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/oc-<nome>.jsonl" --titulo "<nome>"
+
+python <skill>/scripts/delegar.py --cli qwen --modo escrita            # --modelo padrão: qwen3.8-flash
+  --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/qwen-<nome>.jsonl" --titulo "<nome>"
+
+python <skill>/scripts/delegar.py --cli claude-qwen --modelo qwen4-max --modo leitura \
+  --dir "<pasta>" --tarefa "<tarefa.md>" --log "<scratchpad>/cq-<nome>.jsonl" --titulo "<nome>"
 ```
 
 `--imprimir` mostra o comando sem rodar. O disparador tem um **vigia**: se nenhum evento chegar ao log em `--partida`
@@ -128,6 +187,13 @@ Por baixo, os comandos são:
 - agy: `agy -p "<msg>" --model <id> --output-format stream-json --dangerously-skip-permissions [--sandbox] [--add-dir <pasta da tarefa>]`.
   No modo `-p` ele não consegue pedir permissão: sem `--dangerously-skip-permissions` termina sem fazer nada. Por isso o
   limite fica no texto da tarefa (e `--sandbox` restringe o terminal quando a tarefa não precisa de comandos).
+- qwen: `qwen "<msg>" -m <modelo> -o stream-json --yolo [--resume <session_id>] [--include-directories <pasta da tarefa>]`,
+  rodado com a pasta de trabalho como diretório atual. O prompt vem logo depois do executável: opções de lista como
+  `--include-directories` engolem o que vem depois delas. Tem `--max-wall-time`, `--max-tool-calls` e
+  `--approval-mode plan` para conter o agente.
+- claude-qwen: `claude -p "<msg>" --model <modelo> --output-format stream-json --verbose --dangerously-skip-permissions
+  --mcp-config <acervo-sparta> [--add-dir <pasta da tarefa>] [--effort <nível>] [--resume <session_id>]`, com as
+  variáveis do Token Plan no ambiente.
 - opencode: `opencode run -m <provedor/modelo> --format json --auto --archived "<msg>"`, rodado com a pasta de trabalho como diretório atual (o `run` da versão 2.4 não tem `--dir`). O
   `--dangerously-skip-permissions` é da tela interativa; sem tela, o equivalente é `--auto`.
 
@@ -152,7 +218,7 @@ python <skill>/scripts/delegar.py --cli agy --modelo <id> --dir <pasta> --log <m
   --continuar <conversation_id> --mensagem "O item 2 ficou fora do padrão de X; refaça seguindo Y."
 ```
 
-(grok: o `session_id` do resumo, que vira `--resume`; opencode: o `sessionID` que começa com `ses_`.) O log novo é acrescentado ao mesmo arquivo.
+(grok, qwen e claude-qwen: o `session_id` do resumo, que vira `--resume`; opencode: o `sessionID` que começa com `ses_`.) O log novo é acrescentado ao mesmo arquivo.
 
 ## 6. Conferir antes de aceitar (obrigatório)
 
@@ -176,6 +242,7 @@ com `initialize`), um CLI (`canal.py`) e hooks do Claude Code (`canal_hook.py`).
   `CANAL_COMO` (`<cli>-<rótulo>`) e `CANAL_CONVERSA`, põe o protocolo (`quem_sou`, `andamento`, `ler`, `perguntar`) na
   mensagem de abertura e imprime o comando do vigia. O grok não repassa variáveis ao MCP: para ele vale o registro do
   agente pela pasta de trabalho (`<canal>/agentes/`, apagado ao terminar). Agentes simultâneos: pastas diferentes.
+  qwen e claude-qwen repassam as variáveis; os ids ficam `qwen-<rótulo>` e `claude-qwen-<rótulo>`.
   `--sem-canal` desliga; `--canal-como`/`--canal-conversa` escolhem.
 - **Sessão sem o MCP carregado** (aberta antes do registro): use o CLI no terminal dela, sem informar id:
   `python canal/canal.py quem_sou`, `... ler` (todas as conversas), `... enviar --para <id> "texto"`, `... sessoes`.
@@ -221,6 +288,13 @@ A cada rodada de delegações, sem esperar pedido:
 - **MCP remoto com OAuth** (ex.: um Acervo): `grok mcp add -s user <nome> <url>`, `agy mcp add <nome> <url>`,
   `opencode mcp add --global --url <url> <nome>`. O login só funciona num terminal interativo do usuário
   (`opencode mcp auth <nome>`; `/mcps` na tela do grok; `/mcp` na do agy): rodado em segundo plano, o navegador não abre.
+- **qwen termina com "No input provided via stdin"**: o prompt foi engolido por uma opção de lista
+  (`--include-directories`). O `delegar.py` põe o prompt logo depois do executável.
+- **qwen chama MCP pelo invólucro `tool_call`** (depois de achar a ferramenta com `tool_search`): o `resumo.py` mostra o
+  nome real da ferramenta.
+- **Acervo no qwen**: `victor-acervo-pessoal` entra com o mesmo cabeçalho do Claude Code (copiado para
+  `~/.qwen/settings.json`). O `acervo-sparta` usa OAuth: o login é na tela do qwen (`/mcp auth acervo-sparta`); sem ele, o
+  qwen avisa "MCP server(s) failed to start: acervo-sparta" e segue sem ele.
 - **MCP em Python no Windows**: force UTF-8 em stdin/stdout (`reconfigure`), senão um acento quebra o protocolo.
 - **Ao editar estes scripts por heredoc com Python**, um `"\n"` dentro de uma string comum vira quebra de linha
   real no arquivo e quebra a sintaxe. Confira com `python -c "import ast; ast.parse(...)"` antes de publicar.

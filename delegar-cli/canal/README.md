@@ -1,6 +1,6 @@
 # Canal de mensagens (delegar-cli)
 
-Canal em arquivos JSONL para o orquestrador (Claude Code) conversar com agentes delegados (grok, agy, opencode) enquanto rodam sem tela. Só biblioteca padrão do Python 3.10+.
+Canal em arquivos JSONL para o orquestrador (Claude Code) conversar com agentes delegados (grok, agy, opencode, qwen, claude-qwen) enquanto rodam sem tela. Só biblioteca padrão do Python 3.10+.
 
 ## Sessões do Claude Code conversando
 
@@ -204,16 +204,21 @@ claude mcp add -s user canal -- python <caminho>/canal_mcp.py
 
 Nas abas Claude o id vem do `CLAUDE_CODE_SESSION_ID` (não precisa `-e`). Para agente delegado com conversa fixa, use variáveis no registro quando o CLI suportar (confira `claude mcp add --help`).
 
-### grok, agy e opencode (registro único, sem id fixo)
+### grok, agy, opencode e qwen (registro único, sem id fixo)
 
 ```bash
 grok mcp add -s user canal python -- <caminho>/canal_mcp.py
 agy mcp add canal python <caminho>/canal_mcp.py
 opencode mcp add --global canal -- python <caminho>/canal_mcp.py
+qwen mcp add -s user --trust canal python <caminho>/canal_mcp.py
 ```
 
+O **claude-qwen** é o próprio Claude Code (mesma pasta `~/.claude`, só com as variáveis do Token Plan): usa o registro
+`claude mcp add -s user canal ...` e os quatro hooks acima, sem nada a mais. Se um dia ele ganhar um
+`CLAUDE_CONFIG_DIR` próprio, registre o MCP e os hooks lá também.
+
 O id e a conversa de cada agente vêm do `delegar.py`: `CANAL_COMO`/`CANAL_CONVERSA` no ambiente (agy e opencode
-repassam ao MCP) e o registro por pasta em `<canal>/agentes/` (o grok não repassa variáveis; o MCP dele inicia na pasta
+repassam ao MCP; qwen e claude-qwen também) e o registro por pasta em `<canal>/agentes/` (o grok não repassa variáveis; o MCP dele inicia na pasta
 de trabalho do agente e acha a identidade por ali). O opencode segue a especificação 2026-07-28 à risca e recusa
 `tools/list` sem `ttlMs` e `cacheScope`.
 
