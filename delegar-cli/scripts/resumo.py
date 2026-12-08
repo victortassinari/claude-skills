@@ -163,7 +163,7 @@ def main():
         r = resumir_grok(eventos)
 
     if modo == "--json":
-        print(json.dumps({"estado": r["estado"], "passos": len(r["passos"]), "saida": r["tokens"]["saida"],
+        print(json.dumps({"estado": r["estado"], "passos": len(r["passos"]), "entrada": r["tokens"]["entrada"], "saida": r["tokens"]["saida"],
                           "tok_s": r.get("tok_s"), "modelo": r.get("modelo")}, ensure_ascii=False))
         return
 

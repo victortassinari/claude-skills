@@ -164,7 +164,19 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
 - Ideias e pesquisa: a fonte citada existe e diz aquilo.
 - Diga ao usuário o que foi do agente e o que você verificou, com números reais.
 
-## 7. Problemas comuns
+## 7. A skill se melhora sozinha (pedido do usuário: "pode ir auto melhorando ela sempre")
+
+A cada rodada de delegações, sem esperar pedido:
+
+- Problema novo (erro, travamento, flag que mudou, formato de log diferente) vira item em "Problemas comuns" com a
+  solução que funcionou; o script que falhou é corrigido no mesmo turno.
+- Modelo que se destacou ou que caiu: a tabela de modelos e o uso sugerido mudam conforme o `placar.py`.
+- Padrão de tarefa que deu certo (ou errado) vai para `references/modelos-de-tarefa.md`.
+- Publicar: branch, PR, merge no repositório da skill e `npx skills update -g`.
+- Ao fim de cada tarefa grande, relatar ao usuário: `placar.py` (tokens que saíram das cotas dos CLIs em vez da do
+  Claude, acerto e velocidade por modelo, para que cada um serviu) e `cotas.py` (quanto cada plano gastou).
+
+## 8. Problemas comuns
 
 - **grok escreve "model: grok-4.7-high" no fim da resposta** mesmo rodando o Composer: é texto do modelo, não o modelo
   real. Quem diz o modelo que rodou é o `init` do log (o resumo mostra) e `grok usage <sessão>` (`primaryModelId`).
@@ -180,4 +192,6 @@ O agente de fora erra com a mesma confiança com que acerta. Nada entra sem conf
   insuficientes: provedor errado (seção 1). Esquema de ferramentas rejeitado (alguns modelos): tente outro modelo ou `--pure`.
 - **Acentos trocados no console do Windows**: costuma ser só a exibição. Confira o arquivo gravado (`decode('utf-8')`) antes
   de concluir que ele escreveu errado. O `resumo.py` já força a saída em UTF-8.
+- **Ao editar estes scripts por heredoc com Python**, um `"\n"` dentro de uma string comum vira quebra de linha
+  real no arquivo e quebra a sintaxe. Confira com `python -c "import ast; ast.parse(...)"` antes de publicar.
 - **Log vazio por um tempo**: o opencode só escreve ao fechar cada etapa; use `--vivo` de novo em alguns minutos.
