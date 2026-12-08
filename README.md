@@ -9,7 +9,7 @@ Skills para o Claude Code (e outros agentes compatíveis com o formato de skills
 | manual-de-marca | Identidade visual completa, PDF, peças, Word e ZIP |
 | motion-de-logo | Animações do logo feitas por vários modelos |
 | video-demo-narrado | Vídeo narrado de demonstração de app |
-| delegar-cli | Delega código, revisão, ideias e pesquisa ao grok (Composer 2.5), ao agy (Gemini) e ao opencode (DeepSeek), gastando poucos tokens do Claude |
+| delegar-cli | Delega código, revisão, ideias e pesquisa ao grok (Composer 2.5), ao agy (Gemini), ao opencode (DeepSeek) e ao Qwen (Qwen Code e claude-qwen), gastando poucos tokens do Claude |
 
 ## real-browser
 
@@ -53,14 +53,16 @@ Vídeo de demonstração narrado de um app web, como código: tela gravada por r
 
 ## delegar-cli
 
-O Claude passa trabalho (inclusive escrever código) a agentes de outros CLIs, que rodam sem tela em segundo plano: **grok** (Grok Build, com o **Composer 2.5** como padrão), **agy** (Antigravity, Gemini Neon como padrão, e outros) e **opencode** (DeepSeek V4.1 Flash pelo OpenCode Go como padrão, e outros). Serve para implementar código, revisar um diff, gerar ideias com modelos diferentes, pesquisar e escrever documentação e testes.
+O Claude passa trabalho (inclusive escrever código) a agentes de outros CLIs, que rodam sem tela em segundo plano: **grok** (Grok Build, com o **Composer 2.5** como padrão), **agy** (Antigravity, Gemini Neon como padrão, e outros) **opencode** (DeepSeek V4.1 Flash pelo OpenCode Go como padrão, e outros), e, no Token Plan da Alibaba Cloud Model Studio, **qwen** (Qwen Code) e **claude-qwen** (o Claude Code apontado para o Model Studio), os dois com Qwen 3.8 Flash como padrão. Serve para implementar código, revisar um diff, gerar ideias com modelos diferentes, pesquisar e escrever documentação e testes.
 
 - **Economia de tokens:** o agente lê e tenta por conta dele. O Claude escreve a tarefa num arquivo, acompanha por um resumo de poucas linhas (`scripts/resumo.py`, que entende o log dos três CLIs) e confere só o resultado.
 - **Controle:** `scripts/delegar.py` monta o comando certo de cada CLI, grava o log em JSON e retoma a mesma sessão para corrigir o rumo (`--continuar`).
 - **Modelos de tarefa** por tipo (código, revisão, ideias, pesquisa, texto, testes) em `references/modelos-de-tarefa.md`, com escopo, proibições e formato de resposta.
+- **Canal de mensagens** (`canal/`): os agentes mandam andamento, fazem perguntas e recebem correções enquanto rodam.
+- **Cotas, placar e atualização:** `scripts/cotas.py` (quanto resta de cada plano), `scripts/placar.py` (acerto, tempo e tokens por modelo) e `scripts/atualizar.py` (confere e instala versão nova dos CLIs).
 - **Conferência obrigatória:** diff contra um commit de partida, alvo intocado nas revisões, cada achado checado no código.
 
-Requisitos: Python 3 e pelo menos um dos CLIs instalado e logado (`grok`, `agy`, `opencode`).
+Requisitos: Python 3 e pelo menos um dos CLIs instalado e logado (`grok`, `agy`, `opencode`, `qwen`, ou o `claude` com a chave do Token Plan em `QWEN_TOKEN_PLAN_KEY` ou `~/.claude/qwen-token-plan.key`).
 
 ## Instalar qualquer uma
 

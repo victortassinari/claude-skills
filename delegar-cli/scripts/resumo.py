@@ -7,8 +7,9 @@ Uso:
   python resumo.py <log.jsonl> --json      métricas numa linha JSON (usado pelo histórico do delegar.py)
   python resumo.py <log.jsonl> --vivo      mostra o andamento de um log que ainda está sendo escrito (último passo)
 
-Reconhece sozinho o formato: agy (`{"event": ...}`), opencode (`{"type": ..., "part": ...}`) ou grok
-(`{"type": "system"|"assistant"|"tool_call"|"result", "session_id": ...}`).
+Reconhece sozinho o formato: agy (`{"event": ...}`), opencode (`{"type": ..., "part": ...}`), grok
+(`{"type": "system"|"assistant"|"tool_call"|"result", "session_id": ...}`) ou o stream-json do Claude Code, que o Qwen
+Code também usa (qwen e claude-qwen: `tool_use` dentro de `assistant` e `usage.input_tokens` no `result`).
 Linhas que não são JSON (erros do CLI, avisos) aparecem como "AVISO", porque costumam explicar falhas.
 """
 import json
@@ -146,6 +147,54 @@ def resumir_grok(eventos):
     return r
 
 
+def eh_formato_claude(eventos):
+    """qwen e claude-qwen: o init traz a versão do CLI, ou o resultado traz usage em snake_case (o grok usa camelCase)."""
+    for e in eventos:
+        if e.get("type") == "system" and e.get("subtype") == "init" and ("qwen_code_version" in e or "claude_code_version" in e):
+            return True
+        if e.get("type") == "result" and "input_tokens" in (e.get("usage") or {}):
+            return True
+    return False
+
+
+def resumir_claude(eventos):
+    r = {"cli": "claude", "sessao": None, "modelo": None, "passos": [], "tokens": {"entrada": 0, "saida": 0}, "resposta": "", "estado": "em andamento"}
+    textos, erros = [], set()
+    for e in eventos:
+        if e.get("type") == "user":
+            for bloco in (e.get("message") or {}).get("content") or []:
+                if isinstance(bloco, dict) and bloco.get("type") == "tool_result" and bloco.get("is_error"):
+                    erros.add(bloco.get("tool_use_id"))
+    for e in eventos:
+        r["sessao"] = r["sessao"] or e.get("session_id")
+        t = e.get("type")
+        if t == "system" and e.get("subtype") == "init":
+            r["cli"] = "qwen" if "qwen_code_version" in e else "claude-qwen"
+            r["modelo"] = e.get("model")
+        elif t == "assistant":
+            for bloco in (e.get("message") or {}).get("content") or []:
+                if bloco.get("type") == "tool_use":
+                    nome, entrada = bloco.get("name"), bloco.get("input")
+                    if nome == "tool_call" and isinstance(entrada, dict) and entrada.get("name"):
+                        # Qwen Code: ferramenta carregada por tool_search é chamada pelo invólucro tool_call.
+                        nome, entrada = entrada["name"], entrada.get("arguments")
+                    r["passos"].append((nome, alvo_de(entrada) + (" [erro]" if bloco.get("id") in erros else "")))
+                elif bloco.get("type") == "text" and bloco.get("text"):
+                    textos.append(bloco["text"])
+        elif t == "result":
+            u = e.get("usage") or {}
+            r["tokens"]["entrada"] += (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+            r["tokens"]["saida"] += u.get("output_tokens") or 0
+            r["estado"] = "ERRO: " + curto(e.get("result") or e.get("subtype"), 300) if e.get("is_error") else e.get("subtype", "fim")
+            if e.get("result") and not e.get("is_error"):
+                textos.append(e["result"])
+            if e.get("duration_api_ms") and u.get("output_tokens"):
+                r["tok_s"] = round(u["output_tokens"] / (e["duration_api_ms"] / 1000), 1)
+                r["ritmo"] = f"{r['tok_s']:.0f} tok/s de saída em {e['duration_api_ms'] / 1000:.0f}s de API"
+    r["resposta"] = textos[-1] if textos else ""
+    return r
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -158,7 +207,9 @@ def main():
     if not eventos:
         print("Nenhum evento JSON no log." + (" Avisos:\n" + "\n".join(avisos[-10:]) if avisos else ""))
         sys.exit(2)
-    if any("event" in e for e in eventos):
+    if eh_formato_claude(eventos):  # antes do agy: o qwen também tem eventos com a chave "event" (stream_event)
+        r = resumir_claude(eventos)
+    elif any("event" in e for e in eventos):
         r = resumir_agy(eventos)
     elif any("part" in e for e in eventos):
         r = resumir_opencode(eventos)
