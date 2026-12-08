@@ -13,6 +13,8 @@ Scripts em `scripts/` (Python 3, sem dependências):
 
 - `delegar.py`: monta e roda o comando certo para cada CLI, grava o log e imprime o resumo no fim.
 - `cotas.py`: quanto resta dos planos (grok, agy, opencode) em poucas linhas. Rode ao delegar e ao fim de cada rodada.
+- `placar.py`: o placar dos modelos tirado do histórico (`~/.delegar-cli/historico.jsonl`, uma linha por delegação,
+  gravada pelo `delegar.py`): rodadas, taxa de acerto, quedas e as medianas de tempo e de tokens por segundo.
 - `resumo.py`: lê o log (grok, agy ou opencode, detecta sozinho) e mostra estado, sessão, passos (ferramenta + alvo), tokens e
   resposta final. `--curto` para o mínimo, `--vivo` para o último passo de um log ainda sendo escrito.
 
@@ -44,6 +46,30 @@ opencode models     # provedor/modelo (ex.: opencode-go/deepseek-v4.1-flash, ope
 - Prefira o modelo mais leve que resolve. Ordem prática: tarefa mecânica (porte, renomear, texto curto) no nível
   low/flash; código e texto normal no medium; revisão, arquitetura e ideias que precisam de raciocínio no high/pro.
   Respeite o que o usuário pediu (ex.: "não precisa ser o high").
+
+### Outros modelos do OpenCode Go (pesquisa e teste de 08/12/2026)
+
+O plano Go (US$ 10/mês) dá a cada modelo uma franquia mensal em dólares; dela, no máximo 20% em 5 horas e 50% na
+semana (reinicia segunda, 00:00 UTC). Modelo de franquia maior aguenta mais uso. Ao estourar, os gratuitos continuam.
+
+| Modelo (`opencode-go/...`) | Franquia Go | Uso sugerido |
+|---|---|---|
+| `deepseek-v4.1-flash` | US$ 100 | padrão para código e tarefa curta (exige região Global; acordo de não retenção renovado mês a mês) |
+| `mimo-v2.6-flash` | US$ 60 | código; bom e barato (retenção 0 dias). Preferido do usuário junto com o Pro |
+| `mimo-v2.6-pro` | US$ 15 | código mais difícil e revisão (SWE-bench Pro 44,6 segundo a Xiaomi; franquia pequena) |
+| `glm-5.3` / `glm-5.3-flash` | US$ 200 / 60 | tarefa mecânica em volume; o flash foi o mais rápido no teste |
+| `qwen3.8-flash`, `minimax-m3.1-flash` | US$ 30 / 20 | alternativas quando os de cima estiverem no limite |
+| `kimi-k3`, `glm-5.4`, `deepseek-v4-pro` | US$ 15 | raciocínio pesado e revisão; gastam a franquia rápido |
+
+- **Teste de 08/12** (mesma tarefa: função de prazo em dias úteis com testes unittest, conferidos depois por mim):
+  todos os modelos acima passaram, entre 20 e 50 s. Uma rodada só não decide: use o `placar.py`, que tira a
+  mediana do histórico à medida que as delegações acontecem.
+- **Gratuitos** (`opencode/...-free`, `big-pickle`, e no Go `subq-savant-1.4-free`, `iceman-contributor-free`):
+  limite diário de requisições não publicado, erro 429 (`FreeUsageLimitError`) e "upstream request failed" relatados,
+  e saem do ar sem aviso. Vários **treinam com os dados** ou não têm retenção zero (Iceman, SubQ Savant, Muse Spark,
+  Beam). **Nunca mande código ou documento de cliente para eles**; servem para rascunho público e teste.
+- **Privacidade no Go**: por padrão o plano bloqueia endpoints que treinam com os dados. Grok 4.7, GPT Luna e
+  Claude Haiku retêm 30 dias; Gemini 4 Argon até 55. MiMo, Kimi, GLM, Qwen e MiniMax: retenção 0.
 
 ### Cotas: acompanhar sempre
 
@@ -106,6 +132,11 @@ Por baixo, os comandos são:
   `--dangerously-skip-permissions` é da tela interativa; sem tela, o equivalente é `--auto`.
 
 ## 4. Acompanhar sem gastar
+
+- O cabeçalho do `resumo.py` mostra o **ritmo** (tokens por segundo) nas execuções do opencode. É aproximado: o tempo
+  de cada etapa inclui a espera do primeiro token e a ferramenta que rodou nela.
+- Para escolher entre modelos, `python placar.py` (ou `--dias 14`): prefira quem tem acerto alto e mediana boa com
+  pelo menos 3 rodadas. Modelo com quedas repetidas sai da rotação.
 
 - **Não leia o log cru** (milhares de linhas de deltas). Use `python resumo.py <log> --vivo` para ver em que passo está e
   `python resumo.py <log>` quando terminar.
