@@ -99,7 +99,8 @@ def registrar(a, rc, motivo, segundos, log):
     linha = {"quando": time.strftime("%Y-%m-%dT%H:%M:%S"), "cli": a.cli, "modelo": a.modelo or PADRAO.get(a.cli),
              "modo": a.modo, "retomada": bool(a.continuar), "ok": ok, "rc": rc,
              "falha": motivo or (estado if not ok else ""), "segundos": round(segundos),
-             "tok_s": m.get("tok_s"), "passos": m.get("passos"), "saida": m.get("saida")}
+             "tok_s": m.get("tok_s"), "passos": m.get("passos"), "entrada": m.get("entrada"),
+             "saida": m.get("saida"), "rotulo": a.titulo or Path(a.tarefa or "").stem}
     HISTORICO.parent.mkdir(parents=True, exist_ok=True)
     with open(HISTORICO, "a", encoding="utf-8") as h:
         h.write(json.dumps(linha, ensure_ascii=False) + "\n")

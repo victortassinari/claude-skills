@@ -60,8 +60,23 @@ def main():
         nota = "  pouco dado" if len(rs) < 3 else ""
         print(f"{modelo:45} {len(rs):>7} {taxa:>6.0%} {len(quedas):>6} "
               f"{(f'{t:.0f}s' if t is not None else '-'):>13} {(f'{v:.0f}' if v is not None else '-'):>13}{nota}")
+        ent = sum(r.get("entrada") or 0 for r in rs)
+        sai = sum(r.get("saida") or 0 for r in rs)
+        if ent or sai:
+            print(f"{'':47}tokens no total: {f'{ent:,}'.replace(',', '.')} de entrada e {f'{sai:,}'.replace(',', '.')} de saída")
         for r in quedas[-2:]:
             print(f"{'':47}queda {r.get('quando')}: {r.get('falha') or 'código ' + str(r.get('rc'))}")
+    tudo = [r for rs in por_modelo.values() for r in rs]
+    ent, sai = economia(tudo)
+    milhar = lambda n: f"{n:,}".replace(",", ".")
+    print(f"\nTotal: {len(tudo)} delegações; {milhar(ent)} tokens de entrada e {milhar(sai)} de saída gastos nas cotas "
+          "dos CLIs, e não na do Claude (o Claude leu só o resumo e o resultado).")
+
+
+def economia(linhas_sel):
+    ent = sum(r.get("entrada") or 0 for r in linhas_sel)
+    sai = sum(r.get("saida") or 0 for r in linhas_sel)
+    return ent, sai
 
 
 if __name__ == "__main__":
