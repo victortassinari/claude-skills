@@ -9,6 +9,7 @@ Skills para o Claude Code (e outros agentes compatíveis com o formato de skills
 | manual-de-marca | Identidade visual completa, PDF, peças, Word e ZIP |
 | motion-de-logo | Animações do logo feitas por vários modelos |
 | video-demo-narrado | Vídeo narrado de demonstração de app |
+| avatar-3d | Avatar 3D a partir de imagem: rig, gestos, boca que fala, acessórios e página |
 | delegar-cli | Delega código, revisão, ideias e pesquisa ao grok (Composer 2.5), ao agy (Gemini), ao opencode (DeepSeek) e ao Qwen (Qwen Code e claude-qwen), gastando poucos tokens do Claude |
 
 ## real-browser
@@ -46,6 +47,10 @@ Três skills que funcionam em sequência (ou sozinhas) para montar a identidade 
 - **motion-de-logo**: várias propostas de animação do logo (vídeo, web, loading, splash, transições, lower thirds) feitas em paralelo por modelos diferentes (subagentes Claude, Codex, Gemini via agy, Grok, opencode), com galeria que se atualiza sozinha, validação por quadros e revisão de qualidade.
 
 Requisitos principais: Python 3 com `numpy scipy pillow matplotlib fonttools skia-python skia-pathops playwright pymupdf`, e Node.js (`docx`) para o Word. O papel timbrado em Word usa o Microsoft Word no Windows para embutir as fontes.
+
+## avatar-3d
+
+Avatar ou personagem 3D a partir de uma imagem: geração e esqueleto (Tripo), movimentos, boca que fala com coarticulação em português, troca de acessórios (Blender) e página em three.js, com o ciclo de renderizar, olhar e comparar. Precisa de Blender e Node.js; Tripo e ElevenLabs são opcionais.
 
 ## video-demo-narrado
 
