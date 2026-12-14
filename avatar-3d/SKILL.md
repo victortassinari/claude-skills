@@ -28,6 +28,8 @@ sozinho não pega defeito visual, e olho sozinho não pega mudança de normal ou
 - Folhas de render iguais entre rodadas (mesma câmera e luz), com o peso 0 idêntico ao original.
 - Rotação somada por osso: acumule num mapa e desfaça tudo no quadro seguinte, senão a cabeça gira sem parar.
 - A página não pode achatar o acabamento das peças novas (fosco só na pele e no tecido; filtre pelo nome do material).
+- Piscar em olho pintado: pálpebra em geometria com forma `piscar` (`scripts/blender/piscar_blender.py`, `scripts/pagina/piscar.js`).
+  Fechar 55 ms, segurar 20, abrir 95; com 85/35/145 ficou lento. De muito perto a junção com a pele ainda aparece.
 - Tela de relógio, TV etc.: peça separada com material próprio e `CanvasTexture` (`scripts/pagina/relogio.js`), para trocar a arte sem Blender.
 - Celular: painel em gaveta, `touch-action: none`, um único `Audio` destravado dentro do toque (iPhone), menos superamostragem.
 - Voz: ElevenLabs com tempo por letra (`scripts/ferramentas/narrar.mjs`, chave em `~/.elevenlabs.env`, sem imprimir).
