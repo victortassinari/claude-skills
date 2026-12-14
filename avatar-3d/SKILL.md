@@ -32,6 +32,8 @@ sozinho não pega defeito visual, e olho sozinho não pega mudança de normal ou
   Fechar 55 ms, segurar 20, abrir 95; com 85/35/145 ficou lento. De muito perto a junção com a pele ainda aparece.
 - Tela de relógio, TV etc.: peça separada com material próprio e `CanvasTexture` (`scripts/pagina/relogio.js`), para trocar a arte sem Blender.
 - Celular: painel em gaveta, `touch-action: none`, um único `Audio` destravado dentro do toque (iPhone), menos superamostragem.
+- Peso: tire mapas que a página ignora (rugosidade), limite texturas a 2048 e use meshopt (`scripts/ferramentas/leve.mjs`;
+  precisa de `@gltf-transform/*`, `meshoptimizer` e `sharp`). No primeiro avatar: 5,8 MB para 2,3 MB, sem diferença visível.
 - Voz: ElevenLabs com tempo por letra (`scripts/ferramentas/narrar.mjs`, chave em `~/.elevenlabs.env`, sem imprimir).
 
 ## Delegar
