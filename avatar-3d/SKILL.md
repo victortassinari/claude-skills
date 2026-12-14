@@ -10,6 +10,7 @@ sozinho não pega defeito visual, e olho sozinho não pega mudança de normal ou
 
 ## Caminho
 
+0. **Imagem de partida:** foto para personagem em T-pose com o prompt de `references/prompt-t-pose.md`.
 1. **Gerar** (Tripo MCP): `image_to_model`, depois `rig_model` (vrm) e, se servir, `retarget`. Gasta créditos: avise antes.
    A Tripo não entrega blendshapes: boca, piscar e peças rígidas são feitos no Blender.
 2. **Animar**: copiar clipes de outro avatar por rotação no mundo  ou criar por código.
