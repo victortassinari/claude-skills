@@ -41,6 +41,7 @@ Ele não vê o navegador: a conferência na página e o áudio ficam com você e
 
 ## Arquivos
 
+- `references/conferir-e-editar.md`: testes de deformação, pesos, costuras, piscar e otimização. Leia ao editar malha.
 - `references/boca-falante.md`: receita detalhada da boca (medidas, poses, coarticulação, critérios de aceite). Leia antes
   de mexer em rosto.
 - `references/licoes.md`: postura, gestos, Tripo, página e erros que custaram tempo. Leia antes de começar.
