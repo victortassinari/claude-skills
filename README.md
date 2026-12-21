@@ -11,6 +11,7 @@ Skills para o Claude Code (e outros agentes compatíveis com o formato de skills
 | video-demo-narrado | Vídeo narrado de demonstração de app |
 | avatar-3d | Avatar 3D a partir de imagem: rig, gestos, boca que fala, acessórios e página |
 | delegar-cli | Delega código, revisão, ideias e pesquisa ao grok (Composer 2.5), ao agy (Gemini), ao opencode (DeepSeek) e ao Qwen (Qwen Code e claude-qwen), gastando poucos tokens do Claude |
+| escrita-profissional | Escreve e revisa textos em português com linguagem profissional, sem cara de texto de IA, no registro de cada setor |
 
 ## real-browser
 
@@ -68,6 +69,14 @@ O Claude passa trabalho (inclusive escrever código) a agentes de outros CLIs, q
 - **Conferência obrigatória:** diff contra um commit de partida, alvo intocado nas revisões, cada achado checado no código.
 
 Requisitos: Python 3 e pelo menos um dos CLIs instalado e logado (`grok`, `agy`, `opencode`, `qwen`, ou o `claude` com a chave do Token Plan em `QWEN_TOKEN_PLAN_KEY` ou `~/.claude/qwen-token-plan.key`).
+
+## escrita-profissional
+
+Para apresentação, proposta, relatório, site, e-mail, roteiro e texto de interface em português do Brasil. Serve a qualquer setor: a skill traz o registro que cada público espera (governo, jurídico, saúde, finanças, tecnologia, indústria, varejo, educação, terceiro setor, RH).
+
+- **Trava dos fatos:** reescrever não muda número, prazo, condição nem grau de certeza.
+- **Sinais de texto artificial** em português, com exemplos de antes e depois, em `references/sinais.md`.
+- **Conferidor** (`scripts/conferir.py`): lê `.md`, `.txt`, `.html`, `.docx` e `.pptx`, aponta os trechos suspeitos e, com `--original`, avisa se algum número, data ou link mudou. Só precisa de Python 3.10 ou mais novo.
 
 ## Instalar qualquer uma
 
